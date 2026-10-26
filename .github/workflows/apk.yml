@@ -1,4 +1,19 @@
 # Builds an installable Android APK in the cloud, with no Expo account needed.
+#
+# This file must live in your repository at exactly:  .github/workflows/android-apk.yml
+# It finds the app by itself, so it works whether you uploaded the app files into the
+# main folder, into a sub-folder, or uploaded the .zip file as it is.
+#
+# One-time setup in your GitHub repository:
+#   Settings > Secrets and variables > Actions > New repository secret
+#     Name: SUPABASE_URL        Secret: your Supabase Project URL
+#     Name: SUPABASE_ANON_KEY   Secret: your Supabase anon (publishable) key
+#   Use the anon / publishable key only. Never the service_role or secret key:
+#   this build stops if it finds one.
+#   (You can skip both secrets if you typed the two values into src/config.ts.)
+#
+# To build: Actions tab > "Build Android APK" > Run workflow. When it finishes,
+# download "axon-apk" from the bottom of the run page and unzip it.
 name: Build Android APK
 
 on:
@@ -19,6 +34,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Find the app
+        id: app
+        shell: bash
+        run: |
+          set -u
+          pick() {
+            # the folder that holds the app's package.json (the one that lists expo)
+            find "$1" -maxdepth 4 -name package.json -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null |
+              while read -r f; do
+                if grep -q '"expo"' "$f"; then dirname "$f"; fi
+              done | head -n 1
+          }
+          dir="$(pick "$GITHUB_WORKSPACE")"
+          if [ -z "$dir" ]; then
+            zip="$(find "$GITHUB_WORKSPACE" -maxdepth 3 -iname '*.zip' -not -path '*/.git/*' | head -n 1)"
+            if [ -n "$zip" ]; then
+              echo "No app folder found, so unpacking: $zip"
+              mkdir -p "$RUNNER_TEMP/axon-app"
+              unzip -q -o "$zip" -d "$RUNNER_TEMP/axon-app"
+              dir="$(pick "$RUNNER_TEMP/axon-app")"
+            fi
+          fi
+          if [ -z "$dir" ]; then
+            echo "Could not find the AXON app (a package.json that lists expo) in this repository."
+            echo "Files at the top of the repository:"
+            ls -la "$GITHUB_WORKSPACE" | head -n 40
+            echo "Upload the contents of axon-app.zip into the repository, or upload the .zip itself."
+            exit 1
+          fi
+          echo "App found in: $dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,9 +76,16 @@ jobs:
           java-version: 17
 
       - name: Install packages
-        run: npm install --legacy-peer-deps
+        working-directory: ${{ steps.app.outputs.dir }}
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
 
       - name: Check the Supabase settings are present and safe
+        working-directory: ${{ steps.app.outputs.dir }}
         run: |
           if grep -q "YOUR-PROJECT-REF" src/config.ts; then
             if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then
@@ -47,19 +101,20 @@ jobs:
           '
 
       - name: Type-check and run the tests
+        working-directory: ${{ steps.app.outputs.dir }}
         run: npm run check
 
       - name: Create the Android project
+        working-directory: ${{ steps.app.outputs.dir }}
         run: npx expo prebuild --platform android --no-install
 
       - name: Build the APK
-        working-directory: android
+        working-directory: ${{ steps.app.outputs.dir }}/android
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
 
       - name: Keep the APK
         uses: actions/upload-artifact@v4
         with:
           name: axon-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: ${{ steps.app.outputs.dir }}/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          
