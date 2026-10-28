@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AXON ERP: business app for shops, farms and companies</title>
+<meta name="description" content="AXON ERP is an Android app for shop, farm, company and supermarket owners. Track stock, record sales and expenses, see profit and loss, and give customers their own store. Works offline. Download the APK.">
+<meta name="theme-color" content="#05060f">
+<link rel="canonical" href="https://ashraf2073.github.io/axon-erp/">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AXON ERP">
+<meta property="og:title" content="AXON ERP: run your shop, farm or company from one phone">
+<meta property="og:description" content="Track stock, record sales and expenses, see profit and loss, and give customers their own store. Works offline. Download the Android app.">
+<meta property="og:url" content="https://ashraf2073.github.io/axon-erp/">
+<meta property="og:image" content="https://ashraf2073.github.io/axon-erp/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"AXON ERP","alternateName":"AXON","applicationCategory":"BusinessApplication","operatingSystem":"Android 7.0 and up","description":"Business management app for shops, farms, companies and supermarkets: stock, sales, expenses, profit and loss, and a store for customers. Works offline.","url":"https://ashraf2073.github.io/axon-erp/","softwareVersion":"1.0.0","downloadUrl":"https://ashraf2073.github.io/axon-erp/axon.apk","author":{"@type":"Organization","name":"Tribridge Studios","url":"https://ashrafabdalla.onrender.com"}}
+</script>
+<style>
+:root{
+  --ink:#05060f; --panel:#0b0e1d; --panel2:#10142a; --line:#1f2542;
+  --text:#eef0fa; --muted:#a0a8c9;
+  --blue:#0056b3; --blue-lt:#5aa2ff; --pink:#ff69b4; --crimson:#b8004f; --hot:#ff2a78;
+  --display:"Syne","DM Sans",system-ui,sans-serif;
+  --body:"DM Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--ink);color:var(--text);font:400 1.0625rem/1.6 var(--body)}
+a{color:var(--blue-lt)}
+:focus-visible{outline:3px solid var(--pink);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--text);color:var(--ink);padding:10px 14px;border-radius:8px;z-index:10}
+.skip:focus{left:12px}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+section{padding:clamp(56px,9vw,104px) 0}
+h1,h2,h3{font-variant-numeric:lining-nums;font-family:var(--display);line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(2.35rem,6.4vw,4.4rem);font-weight:800}
+h2{font-size:clamp(1.75rem,4vw,2.7rem);font-weight:700;max-width:20ch}
+h3{font-size:1.35rem;font-weight:700}
+p{margin:0}
+.lede{color:var(--muted);max-width:56ch}
+
+/* header */
+header.top{position:sticky;top:0;z-index:5;background:rgba(5,6,15,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;gap:20px;min-height:64px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font:800 1.25rem var(--display);letter-spacing:.02em}
+.brand svg{width:30px;height:30px}
+nav.links{display:none;margin-left:auto;gap:26px}
+nav.links a{color:var(--muted);text-decoration:none;font-weight:500}
+nav.links a:hover{color:var(--text)}
+header.top .btn{margin-left:auto}
+@media (min-width:820px){nav.links{display:flex}header.top .btn{margin-left:8px}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:14px;padding:14px 26px;font:700 1.0625rem var(--body);color:#fff;text-decoration:none;background:linear-gradient(100deg,var(--crimson),var(--hot));box-shadow:0 8px 28px -8px rgba(255,42,120,.55);cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
+.btn:hover{transform:translateY(-1px);box-shadow:0 12px 32px -8px rgba(255,42,120,.7)}
+.btn.small{padding:9px 18px;font-size:.975rem;border-radius:11px}
+.btn.big{padding:18px 34px;font-size:1.2rem}
+.btn svg{width:20px;height:20px;flex:none}
+.btn.ghost{background:transparent;color:var(--text);box-shadow:inset 0 0 0 1.5px var(--line)}
+.btn.ghost:hover{box-shadow:inset 0 0 0 1.5px var(--blue-lt)}
+.btn[aria-disabled=true]{opacity:.55;pointer-events:none}
+
+/* hero */
+.hero{padding-top:clamp(36px,7vw,72px);overflow:hidden}
+.hero .wrap{display:grid;gap:48px;align-items:center}
+@media (min-width:900px){.hero .wrap{grid-template-columns:1.15fr .85fr}}
+.hero h1{max-width:15ch}
+.hero .lede{margin-top:22px;font-size:1.15rem}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+@media (max-width:560px){.cta .btn,.dl-box .btn{width:100%}}
+.fine{margin-top:14px;color:var(--muted);font-size:.95rem}
+
+/* phone with the offline demo */
+.stage{position:relative;display:grid;place-items:center;padding:12px 0}
+.stage::before{content:"";position:absolute;width:78%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(0,86,179,.42),rgba(255,105,180,.12) 55%,transparent 70%);filter:blur(30px)}
+.phone{position:relative;width:min(300px,78vw);aspect-ratio:9/17;border-radius:38px;padding:11px;background:#0a0c18;border:1.5px solid #2a3158;box-shadow:0 40px 80px -30px rgba(0,0,0,.9)}
+.screen{height:100%;border-radius:28px;background:var(--ink);border:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;font:800 .95rem var(--display);letter-spacing:.03em}
+.bar svg{width:22px;height:22px}
+.chip{margin-left:auto;position:relative;display:inline-grid;font:700 .72rem var(--body);border-radius:99px;padding:4px 10px;border:1px solid var(--line);background:var(--panel)}
+.chip i{grid-area:1/1;font-style:normal;text-align:center}
+.chip .off{color:var(--pink)} .chip .on{color:var(--blue-lt)}
+.note{position:relative;display:grid;font-size:.78rem;color:var(--muted);min-height:2.4em}
+.note span{grid-area:1/1}
+.rows{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.82rem}
+.row strong{display:block;font-weight:700}
+.row small{display:block;color:var(--muted);font-size:.72rem}
+.row .amt{font-weight:700;text-align:right}
+.row .state{grid-column:2;text-align:right;position:relative;display:grid;font-size:.7rem}
+.row .state span{grid-area:1/1}
+.row.new{border-color:#3a2a55}
+.s-off{color:var(--pink)} .s-on{color:var(--blue-lt)}
+.spark{margin-top:auto;display:flex;align-items:flex-end;gap:6px;height:64px;padding:0 4px}
+.spark i{flex:1;background:linear-gradient(var(--blue-lt),var(--blue));border-radius:5px 5px 2px 2px;opacity:.9}
+.spark i:nth-child(5){background:linear-gradient(var(--pink),#c4005a)}
+.cap{margin-top:16px;color:var(--muted);font-size:.9rem;text-align:center;max-width:30ch}
+
+/* default state = after reconnect (also used when motion is reduced) */
+.note .n-off,.chip .off,.s-off{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  .note .n-off,.chip .off,.s-off{animation:first 10s infinite}
+  .note .n-on,.chip .on,.s-on{animation:second 10s infinite}
+  .row.new{animation:rowin 10s infinite}
+}
+@keyframes first{0%,46%{opacity:1}52%,100%{opacity:0}}
+@keyframes second{0%,48%{opacity:0}54%,100%{opacity:1}}
+@keyframes rowin{0%,12%{opacity:0;transform:translateY(-8px)}20%,92%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-8px)}}
+
+/* two sides of the product */
+.sides{display:grid;gap:20px;margin-top:40px}
+@media (min-width:860px){.sides{grid-template-columns:1.1fr .9fr}}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:clamp(24px,4vw,40px)}
+.side.owner{border-top:4px solid var(--blue)}
+.side.shopper{border-top:4px solid var(--pink)}
+.side h3{margin-bottom:6px}
+.side > p{color:var(--muted);max-width:44ch}
+.side ul{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:18px}
+.side li strong{display:block;font-weight:700}
+.side li span{color:var(--muted)}
+.band{margin-top:20px;border-radius:22px;padding:clamp(22px,4vw,34px);background:linear-gradient(100deg,rgba(0,86,179,.22),rgba(255,105,180,.12));border:1px solid var(--line)}
+.band p{max-width:62ch;font-size:1.1rem}
+.band b{font-family:var(--display)}
+.kinds{margin-top:26px;color:var(--muted)}
+.kinds b{color:var(--text);font-weight:700}
+
+/* download */
+#download{background:var(--panel);border-block:1px solid var(--line)}
+.dl-grid{display:grid;gap:36px;margin-top:34px}
+@media (min-width:860px){.dl-grid{grid-template-columns:.9fr 1.1fr;gap:56px}}
+.dl-box .btn{margin-bottom:16px}
+.meta{color:var(--muted)}
+.sum{margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--ink);font-size:.85rem;color:var(--muted);word-break:break-all}
+.sum b{display:block;color:var(--text);font-size:.9rem;margin-bottom:4px}
+.steps{margin:0;padding:0;list-style:none;display:grid;gap:22px;counter-reset:s}
+.steps li{display:grid;grid-template-columns:42px 1fr;gap:14px;counter-increment:s}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:42px;height:42px;border-radius:50%;font:800 1.1rem var(--display);color:var(--text);border:1.5px solid var(--blue-lt)}
+.steps strong{display:block}
+.steps span{color:var(--muted)}
+.why{margin-top:30px;padding:16px 18px;border-left:3px solid var(--pink);background:var(--ink);border-radius:0 12px 12px 0;color:var(--muted)}
+.why b{color:var(--text)}
+
+/* faq */
+.faq{margin-top:34px;max-width:760px}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{cursor:pointer;list-style:none;padding:20px 40px 20px 0;font:700 1.12rem var(--display);position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";position:absolute;right:6px;top:50%;width:10px;height:10px;border-right:2px solid var(--blue-lt);border-bottom:2px solid var(--blue-lt);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
+.faq details[open] summary::after{transform:translateY(-30%) rotate(225deg)}
+.faq p{padding:0 0 22px;color:var(--muted);max-width:62ch}
+
+footer{padding:44px 0 56px;border-top:1px solid var(--line);color:var(--muted)}
+footer .wrap{display:grid;gap:26px}
+@media (min-width:820px){footer .wrap{grid-template-columns:1.2fr 1fr}}
+footer .brand{margin-bottom:10px}
+footer ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+footer small{display:block;margin-top:14px;font-size:.88rem}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="glow" x="-80%" y="-200%" width="260%" height="500%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <symbol id="mark" viewBox="0 0 64 64">
+      <path d="M13 55 L28 9" stroke="var(--blue-lt)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      <path d="M51 55 L36 9" stroke="var(--blue-lt)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      <rect x="19.25" y="35.25" width="25.5" height="5.5" rx="2.75" fill="var(--pink)" filter="url(#glow)"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  </defs>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="AXON ERP, back to top"><svg aria-hidden="true"><use href="#mark"/></svg>AXON</a>
+    <nav class="links" aria-label="Page">
+      <a href="#features">What it does</a>
+      <a href="#download">Install</a>
+      <a href="#faq">Questions</a>
+      <a href="#contact">Contact</a>
+    </nav>
+    <a class="btn small dl" href="#download"><svg aria-hidden="true"><use href="#arrow"/></svg>Download</a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <h1>AXON ERP. Run your shop, farm or company from one phone.</h1>
+      <p class="lede">Record sales and expenses, keep stock right, and see your profit and loss. Give your customers their own store to order from. When the signal drops, AXON keeps working and sends everything when you are back online.</p>
+      <div class="cta">
+        <a class="btn big dl" href="#download"><svg aria-hidden="true"><use href="#arrow"/></svg>Download for Android</a>
+        <a class="btn big ghost" href="#features">See what it does</a>
+      </div>
+      <p class="fine" id="fine">Android app (APK), version 1.0.0, for Android 7 or newer.</p>
+    </div>
+
+    <figure class="stage" style="margin:0">
+      <div class="phone" role="img" aria-label="Illustration of the AXON app. A sale is recorded with no signal and saved on the phone. When the connection returns it is sent to the cloud.">
+        <div class="screen" aria-hidden="true">
+          <div class="bar"><svg><use href="#mark"/></svg>AXON
+            <span class="chip"><i class="off">Offline</i><i class="on">Online</i></span>
+          </div>
+          <div class="note"><span class="n-off">No signal. Sales are saved on this phone.</span><span class="n-on">Back online. Everything was sent.</span></div>
+          <div class="rows">
+            <div class="row new"><div><strong>2 x Maize flour 2 kg</strong><small>Counter sale</small></div><div class="amt">KES 380</div>
+              <div class="state"><span class="s-off">Saved on this phone</span><span class="s-on">Sent</span></div></div>
+            <div class="row"><div><strong>1 x Cooking oil 1 L</strong><small>Counter sale</small></div><div class="amt">KES 310</div><div class="state"><span class="s-on" style="opacity:1;animation:none">Sent</span></div></div>
+            <div class="row"><div><strong>3 x Sugar 1 kg</strong><small>Web order</small></div><div class="amt">KES 540</div><div class="state"><span class="s-on" style="opacity:1;animation:none">Sent</span></div></div>
+          </div>
+          <div class="spark"><i style="height:38%"></i><i style="height:55%"></i><i style="height:44%"></i><i style="height:72%"></i><i style="height:92%"></i><i style="height:64%"></i></div>
+        </div>
+      </div>
+      <figcaption class="cap">Sample screen. A sale recorded without signal is kept on the phone, then sent once.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>One app for the owner. One store for the customer.</h2>
+    <p class="lede" style="margin-top:18px">Made for shops, farms, companies, supermarkets and service businesses. The owner and the customer each log in on their own side.</p>
+
+    <div class="sides">
+      <article class="side owner">
+        <h3>If you own the business</h3>
+        <p>Everything you now keep in a notebook, in one place that adds itself up.</p>
+        <ul>
+          <li><strong>Products and stock</strong><span>Add items with a photo, price, unit and cost. Set a low-stock level and stock goes down as you sell.</span></li>
+          <li><strong>Sales and expenses</strong><span>Record a sale at the counter in seconds. Log rent, wages, transport and other costs.</span></li>
+          <li><strong>Profit and loss</strong><span>See what you earned, what you spent and what is left, for the period you choose.</span></li>
+          <li><strong>Orders and payments</strong><span>Customer orders arrive with the payment method they picked. You check the money and approve it. AXON never handles your money.</span></li>
+          <li><strong>Returning customers</strong><span>See who has ordered from you before and how often.</span></li>
+          <li><strong>Up to 10 businesses</strong><span>Run several shops or farms from one login, in KES, USD, EUR, GBP, TZS, UGX or NGN.</span></li>
+        </ul>
+      </article>
+      <article class="side shopper">
+        <h3>If you shop there</h3>
+        <p>A simple store on the customer's own phone.</p>
+        <ul>
+          <li><strong>Browse and order</strong><span>Find the store, fill a cart, save favourites and place the order.</span></li>
+          <li><strong>Pay your way</strong><span>Choose M-Pesa, cash, bank, card or Airtel Money. The store confirms your payment.</span></li>
+          <li><strong>Follow your orders</strong><span>See each order and whether its payment is approved.</span></li>
+          <li><strong>Safe on a shared phone</strong><span>After you submit an order, AXON logs you out, so the next person cannot use your account.</span></li>
+        </ul>
+      </article>
+    </div>
+
+    <div class="band">
+      <p><b>Built for patchy signal.</b> Sales and expenses you record offline wait on your phone. When the connection returns they are sent, one time each, so nothing is counted twice.</p>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <h2>Download AXON for Android</h2>
+    <div class="dl-grid">
+      <div class="dl-box">
+        <a class="btn big dl" id="main-dl" href="#download"><svg aria-hidden="true"><use href="#arrow"/></svg>Download the APK</a>
+        <p class="meta" id="meta">Version 1.0.0 for Android 7 or newer.</p>
+        <div class="sum" id="sum" hidden><b>File check (SHA-256)</b><span id="sumval"></span></div>
+        <p class="why"><b>Why does Android show a warning?</b> AXON is installed from this page, not from the Play Store, so Android asks you to confirm. Download only from this page.</p>
+      </div>
+      <div>
+        <ol class="steps">
+          <li><div><strong>Download the file</strong><span>Tap the button. If your browser asks, choose to keep the file.</span></div></li>
+          <li><div><strong>Open it</strong><span>Tap the notification when the download ends, or open the file from your Downloads folder.</span></div></li>
+          <li><div><strong>Allow the install</strong><span>If Android says installs are blocked, tap Settings and switch on Allow from this source. Then go back.</span></div></li>
+          <li><div><strong>Install and open AXON</strong><span>Tap Install, then Open. Choose Store owner to run a business, or Customer to shop.</span></div></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>Questions people ask</h2>
+    <div class="faq">
+      <details><summary>Does it work without internet?</summary><p>For owners, yes for recording. You can open the app, see the figures it last loaded, and record sales and expenses. They are sent when you are online again. Customers need internet to place an order.</p></details>
+      <details><summary>Who handles the customer's payment?</summary><p>You do. The customer chooses how they will pay and the order shows up as waiting for your approval. When you have received the money, you approve it in the app. AXON does not process or hold any money.</p></details>
+      <details><summary>What if I forget my password?</summary><p>On the log in screen choose reset password. AXON emails you a 6-digit code. Enter it with your new password and you are done.</p></details>
+      <details><summary>Is my business data private?</summary><p>Your account and business data are stored in the cloud so they work on every device. Each owner can only see their own business, and each customer can only see their own orders.</p></details>
+      <details><summary>Is AXON on Google Play?</summary><p>Not at the moment. You install it from the APK on this page. Android asks you to confirm because the app does not come from the Play Store.</p></details>
+      <details><summary>Which phones can run it?</summary><p>Android phones with Android 7 or newer. Nearly every Android phone sold in the last several years qualifies.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer id="contact">
+  <div class="wrap">
+    <div>
+      <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>AXON</a>
+      <p>The edge of operations. Business management for the people who run the counter, the field and the office.</p>
+      <small>Made by Tribridge Studios. Founder: Ashraf Abdalla.</small>
+      <small>Copyright 2026 Tribridge Studios</small>
+    </div>
+    <ul>
+      <li>WhatsApp and phone: <a href="https://wa.me/254759858428">+254 759 858 428</a></li>
+      <li>Email: <a href="mailto:servicestribridge@gmail.com">servicestribridge@gmail.com</a></li>
+      <li>Instagram: <a href="https://www.instagram.com/tribridge_studios">@tribridge_studios</a></li>
+      <li>Website: <a href="https://ashrafabdalla.onrender.com">ashrafabdalla.onrender.com</a></li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+  /* The build fills in version, size and checksum by itself when it publishes this page. */
+  var AXON = {
+    apkUrl: "axon.apk",   /* the file sits next to this page; the build puts it there */
+    version: "1.0.0",
+    size: "",
+    sha256: ""
+  };
+
+  (function () {
+    var links = document.querySelectorAll("a.dl");
+    for (var i = 0; i < links.length; i++) {
+      if (!AXON.apkUrl) { continue; }
+      /* the buttons at the top go straight to the file; the install steps are right below */
+      links[i].href = AXON.apkUrl;
+      links[i].setAttribute("download", "axon.apk");
+    }
+    var meta = "Version " + AXON.version + " for Android 7 or newer." + (AXON.size ? " File size " + AXON.size + "." : "");
+    document.getElementById("meta").textContent = meta;
+    document.getElementById("fine").textContent = "Android app (APK), version " + AXON.version + ", for Android 7 or newer.";
+    if (AXON.sha256) {
+      document.getElementById("sumval").textContent = AXON.sha256;
+      document.getElementById("sum").hidden = false;
+    }
+  })();
+</script>
+</body>
+</html>

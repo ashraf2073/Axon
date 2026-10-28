@@ -1,19 +1,18 @@
-# Builds an installable Android APK in the cloud, with no Expo account needed.
+# Builds the AXON Android APK in the cloud (no Expo account needed) and, if you want, also
+# publishes a public download page with the APK on it.
 #
-# This file must live in your repository at exactly:  .github/workflows/android-apk.yml
-# It finds the app by itself, so it works whether you uploaded the app files into the
-# main folder, into a sub-folder, or uploaded the .zip file as it is.
-#
-# One-time setup in your GitHub repository:
+# One-time setup in this repository:
 #   Settings > Secrets and variables > Actions > New repository secret
 #     Name: SUPABASE_URL        Secret: your Supabase Project URL
 #     Name: SUPABASE_ANON_KEY   Secret: your Supabase anon (publishable) key
 #   Use the anon / publishable key only. Never the service_role or secret key:
 #   this build stops if it finds one.
-#   (You can skip both secrets if you typed the two values into src/config.ts.)
 #
-# To build: Actions tab > "Build Android APK" > Run workflow. When it finishes,
-# download "axon-apk" from the bottom of the run page and unzip it.
+# To publish the public download page as well (optional), see "Download page" in README.md.
+# It needs one more secret, SITE_TOKEN. Without it the build still works and keeps the APK.
+#
+# To build: Actions tab > "Build Android APK" > Run workflow. When it finishes, the APK is under
+# "Artifacts" at the bottom of the run page (axon-apk), and the run summary shows the page link.
 name: Build Android APK
 
 on:
@@ -31,6 +30,9 @@ jobs:
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       EXPO_NO_TELEMETRY: '1'
       CI: '1'
+      # Name of the public repository that holds the download page. Change it only if you
+      # named that repository something else.
+      SITE_REPO: axon-erp
     steps:
       - uses: actions/checkout@v4
 
@@ -60,7 +62,6 @@ jobs:
             echo "Could not find the AXON app (a package.json that lists expo) in this repository."
             echo "Files at the top of the repository:"
             ls -la "$GITHUB_WORKSPACE" | head -n 40
-            echo "Upload the contents of axon-app.zip into the repository, or upload the .zip itself."
             exit 1
           fi
           echo "App found in: $dir"
@@ -94,6 +95,8 @@ jobs:
             fi
           fi
           node -e '
+            const addr = (process.env.EXPO_PUBLIC_SUPABASE_URL || "").trim();
+            if (addr && /supabase\.com/i.test(addr)) { console.error("SUPABASE_URL is the dashboard address. Use the Project URL from Project Settings > API, like https://yourproject.supabase.co"); process.exit(1); }
             const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || "";
             let secret = key.startsWith("sb_secret_");
             try { secret = secret || JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString()).role === "service_role"; } catch (e) {}
@@ -103,6 +106,19 @@ jobs:
       - name: Type-check and run the tests
         working-directory: ${{ steps.app.outputs.dir }}
         run: npm run check
+
+      - name: Number this build, so a newer APK installs over an older one
+        working-directory: ${{ steps.app.outputs.dir }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const j = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            j.expo = j.expo || {};
+            j.expo.android = j.expo.android || {};
+            j.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
+            fs.writeFileSync("app.json", JSON.stringify(j, null, 2) + "\n");
+            console.log("Android versionCode", j.expo.android.versionCode);
+          '
 
       - name: Create the Android project
         working-directory: ${{ steps.app.outputs.dir }}
@@ -118,3 +134,42 @@ jobs:
           name: axon-apk
           path: ${{ steps.app.outputs.dir }}/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Prepare the download page
+        working-directory: ${{ steps.app.outputs.dir }}
+        run: |
+          apk="$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)"
+          node scripts/make-site.mjs --apk "$apk" --out "$RUNNER_TEMP/site" --owner "${{ github.repository_owner }}" --repo "$SITE_REPO"
+
+      - name: Publish the download page
+        working-directory: ${{ steps.app.outputs.dir }}
+        env:
+          SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+        run: |
+          owner="${{ github.repository_owner }}"
+          page="https://$(echo "$owner" | tr '[:upper:]' '[:lower:]').github.io/$SITE_REPO/"
+          if [ -z "$SITE_TOKEN" ]; then
+            echo "SITE_TOKEN is not set, so the download page was not published."
+            {
+              echo "### The APK is built, the download page was not published"
+              echo "Download the APK from Artifacts below (axon-apk)."
+              echo "To get a public download page, add the SITE_TOKEN secret. The steps are in README.md under Download page."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash scripts/publish-site.sh "$RUNNER_TEMP/site" "https://x-access-token:${SITE_TOKEN}@github.com/${owner}/${SITE_REPO}.git"
+          # switch GitHub Pages on for that repository (does nothing if it is already on)
+          export GH_TOKEN="$SITE_TOKEN"
+          if ! echo '{"source":{"branch":"main","path":"/"}}' | gh api -X POST "repos/${owner}/${SITE_REPO}/pages" --input - >/dev/null 2>&1; then
+            echo "Pages was already on, or this token may not switch it on. If the page does not appear, open the ${SITE_REPO} repository, Settings, Pages, and set Source to: Deploy from a branch, main, / (root)."
+          fi
+          gh api -X POST "repos/${owner}/${SITE_REPO}/pages/builds" >/dev/null 2>&1 || true
+          {
+            echo "### Download page published"
+            echo "Page: ${page}"
+            echo ""
+            echo "Direct APK link: ${page}axon.apk"
+            echo ""
+            echo "The first time, the page can take 1 to 3 minutes to appear."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Download page: ${page}"

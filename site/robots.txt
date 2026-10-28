@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ashraf2073.github.io/axon-erp/sitemap.xml
