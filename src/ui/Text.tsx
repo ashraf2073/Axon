@@ -26,8 +26,8 @@ export const lining: TextStyle = { fontVariant: ['lining-nums'] };
 const base: Record<Variant, TextStyle> = {
   display: { fontFamily: fonts.head, fontSize: 30, letterSpacing: 1.2, color: colors.text },
   h1: { fontFamily: fonts.head, fontSize: 24, letterSpacing: 0.4, color: colors.text },
-  h2: { fontFamily: fonts.headBold, fontSize: 18, color: colors.text },
-  h3: { fontFamily: fonts.headBold, fontSize: 15, color: colors.text },
+  h2: { fontFamily: fonts.headBold, fontSize: 18, letterSpacing: 0.3, color: colors.text },
+  h3: { fontFamily: fonts.headBold, fontSize: 15, letterSpacing: 0.2, color: colors.text },
   label: {
     fontFamily: fonts.ui,
     fontSize: 11,
@@ -40,8 +40,8 @@ const base: Record<Variant, TextStyle> = {
   bold: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.text },
   small: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.off },
   tiny: { fontFamily: fonts.ui, fontSize: 10, letterSpacing: 0.6, color: colors.muted },
-  num: { fontFamily: fonts.head, fontSize: 22, color: colors.text },
-  numSm: { fontFamily: fonts.headBold, fontSize: 16, color: colors.text },
+  num: { fontFamily: fonts.head, fontSize: 22, letterSpacing: 0.6, color: colors.text },
+  numSm: { fontFamily: fonts.headBold, fontSize: 16, letterSpacing: 0.3, color: colors.text },
 };
 
 interface Props extends TextProps {

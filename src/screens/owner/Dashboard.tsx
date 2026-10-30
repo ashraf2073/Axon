@@ -61,7 +61,7 @@ export function DashboardScreen() {
             }}
           >
             <Text v="label">{loss ? 'Loss, all time' : 'Profit, all time'}</Text>
-            <Text style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 32, color: loss ? colors.red : colors.green, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 32, letterSpacing: 0.8, color: loss ? colors.red : colors.green, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
               {money(t.profit, cur)}
             </Text>
             <Text v="small" style={{ marginTop: 2 }}>
@@ -75,14 +75,14 @@ export function DashboardScreen() {
               <Text v="num" color={colors.green} numberOfLines={1} adjustsFontSizeToFit>
                 {money(t.revenue, cur, true)}
               </Text>
-              <Text v="tiny">{a.sales_count} sales</Text>
+              <Text v="tiny">{a.sales_count} {a.sales_count === 1 ? 'sale' : 'sales'}</Text>
             </Card>
             <Card style={{ flex: 1 }}>
               <Text v="label">Expenses</Text>
               <Text v="num" color={colors.red} numberOfLines={1} adjustsFontSizeToFit>
                 {money(t.expenses, cur, true)}
               </Text>
-              <Text v="tiny">{a.expense_breakdown.length} categories</Text>
+              <Text v="tiny">{a.expense_breakdown.length} {a.expense_breakdown.length === 1 ? 'category' : 'categories'}</Text>
             </Card>
           </Row>
 

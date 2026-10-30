@@ -76,7 +76,7 @@ export function AnalysisScreen() {
           >
             <Text v="label">{loss ? 'Net loss' : 'Net profit'}</Text>
             <Text
-              style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 32, color: loss ? colors.red : colors.green, marginTop: 4 }}
+              style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 32, letterSpacing: 0.8, color: loss ? colors.red : colors.green, marginTop: 4 }}
               numberOfLines={1}
               adjustsFontSizeToFit
             >

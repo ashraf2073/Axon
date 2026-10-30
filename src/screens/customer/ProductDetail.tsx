@@ -104,7 +104,7 @@ export function ProductDetailScreen({ navigation, route }: Props) {
             </View>
 
             <View style={{ marginTop: 16 }}>
-              <Text style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 30, color: colors.pinkLight }}>
+              <Text style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 30, letterSpacing: 0.8, color: colors.pinkLight }}>
                 {money(p.price, store?.currency ?? 'KES')}
                 <Text v="body"> / {p.unit}</Text>
               </Text>
