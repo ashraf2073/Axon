@@ -79,7 +79,7 @@ EAS builds in the cloud and gives you a download link for the `.apk`.
 
 **B. On GitHub, with no Expo account:** keep the app files in your `axon` repository (the workflow finds them at the top,
 in a sub-folder, or inside an uploaded `.zip`), add the secrets above, then open the Actions tab, "Build Android APK",
-Run workflow. The finished APK is under Artifacts at the bottom of the run page (`axon-apk`). The workflow file is
+Run workflow. The finished APK is also published on the repository's Releases page as a plain `axon.apk` file (the workflow `release-apk.yml` does it), so on a phone you tap it and install, with nothing to unzip. The same APK is under Artifacts at the bottom of the run page (`axon-apk`), but that one is a zip. The workflow file is
 `.github/workflows/apk.yml`. Every build gets a higher Android version number, so a new APK installs over the old one
 without uninstalling. The APK is built for ARM phones (arm64-v8a and armeabi-v7a), which covers nearly every Android phone.
 

@@ -1,0 +1,58 @@
+# Puts every finished "Build Android APK" on the Releases page as a plain axon.apk file,
+# so it can be tapped and installed on a phone without unzipping anything.
+#
+# It starts by itself when a build succeeds. To publish an older build by hand:
+#   Actions tab > "Publish APK as a release" > Run workflow > type the build's run id
+#   (the number at the end of that run's web address).
+name: Publish APK as a release
+
+on:
+  workflow_run:
+    workflows: ["Build Android APK"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of the finished Build Android APK run (the long number at the end of its address)"
+        required: true
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
+    steps:
+      - name: Get the APK from that build
+        uses: actions/download-artifact@v4
+        with:
+          name: axon-apk
+          path: apk
+          run-id: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - name: Publish it as a release
+        shell: bash
+        run: |
+          set -eu
+          apk="$(ls apk/*.apk | head -n 1)"
+          cp "$apk" axon.apk
+          number="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .run_number)"
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)"
+          tag="build-$number"
+          notes="Tap axon.apk below. When it has downloaded, open it and tap Install. If Android asks, allow installs from this source. Built from commit ${sha:0:7}."
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" axon.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" axon.apk --repo "$GITHUB_REPOSITORY" --target "$sha" --title "AXON build $number" --notes "$notes"
+          fi
+          {
+            echo "### The APK is on the Releases page"
+            echo "Open Releases, tap AXON build $number, then tap axon.apk. No unzipping is needed."
+          } >> "$GITHUB_STEP_SUMMARY"
