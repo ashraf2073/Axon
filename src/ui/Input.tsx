@@ -1,6 +1,6 @@
 import React, { forwardRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
-import { colors, fonts, radius } from '../theme';
+import { colors, fonts, fs, radius } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.text,
     fontFamily: fonts.body,
-    fontSize: 15,
+    fontSize: fs(15),
     paddingVertical: 0,
   },
   eye: { paddingLeft: 8 },

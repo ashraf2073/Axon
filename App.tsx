@@ -1,5 +1,4 @@
-import { DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
-import { Syne_600SemiBold, Syne_700Bold, Syne_800ExtraBold } from '@expo-google-fonts/syne';
+import { PatrickHand_400Regular } from '@expo-google-fonts/patrick-hand';
 import { DarkTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -36,12 +35,7 @@ const MIN_SPLASH_MS = 1600;
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
-    Syne_600SemiBold,
-    Syne_700Bold,
-    Syne_800ExtraBold,
-    DMSans_400Regular,
-    DMSans_500Medium,
-    DMSans_700Bold,
+    PatrickHand_400Regular,
   });
   const [minElapsed, setMinElapsed] = useState(false);
   const prefsLoaded = usePrefs((s) => s.loaded);

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Stop } from 'react-native-svg';
-import { colors, fonts } from '../theme';
+import { colors, fonts, fs } from '../theme';
 import { SLOGAN } from '../lib/content';
 import { Text } from './Text';
 
@@ -68,7 +68,7 @@ export function Wordmark({ size = 28, slogan = false }: { size?: number; slogan?
           AXON
         </Text>
         {slogan ? (
-          <Text style={{ fontFamily: fonts.ui, fontSize: 9, letterSpacing: 2.4, color: colors.muted, textTransform: 'uppercase' }}>
+          <Text style={{ fontFamily: fonts.ui, fontSize: fs(9), letterSpacing: 2.4, color: colors.muted, textTransform: 'uppercase' }}>
             {SLOGAN}
           </Text>
         ) : null}

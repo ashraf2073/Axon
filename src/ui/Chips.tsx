@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, fonts, radius, tint } from '../theme';
+import { colors, fonts, fs, radius, tint } from '../theme';
 import { Text } from './Text';
 
 export function Chip({
@@ -27,7 +27,7 @@ export function Chip({
       ]}
     >
       <Text
-        style={{ fontFamily: fonts.ui, fontSize: 12, color: selected ? color : colors.off }}
+        style={{ fontFamily: fonts.ui, fontSize: fs(12), color: selected ? color : colors.off }}
         numberOfLines={1}
       >
         {label}
@@ -79,12 +79,12 @@ export function Segmented<T extends string>({
             accessibilityState={{ selected: on }}
             style={[styles.segItem, on ? { backgroundColor: colors.card2, borderColor: colors.border2 } : null]}
           >
-            <Text style={{ fontFamily: fonts.headBold, fontSize: 12, color: on ? colors.text : colors.muted }}>
+            <Text style={{ fontFamily: fonts.headBold, fontSize: fs(12), color: on ? colors.text : colors.muted }}>
               {o.label}
             </Text>
             {o.badge ? (
               <View style={styles.dot}>
-                <Text style={{ fontFamily: fonts.bodyBold, fontSize: 10, color: colors.white }}>{o.badge}</Text>
+                <Text style={{ fontFamily: fonts.bodyBold, fontSize: fs(10), color: colors.white }}>{o.badge}</Text>
               </View>
             ) : null}
           </Pressable>
@@ -97,7 +97,7 @@ export function Segmented<T extends string>({
 export function Badge({ label, color = colors.blueLight }: { label: string; color?: string }) {
   return (
     <View style={[styles.badge, { backgroundColor: tint(color, 0.14), borderColor: tint(color, 0.35) }]}>
-      <Text style={{ fontFamily: fonts.ui, fontSize: 10, letterSpacing: 0.5, color, textTransform: 'uppercase' }}>
+      <Text style={{ fontFamily: fonts.ui, fontSize: fs(10), letterSpacing: 0.5, color, textTransform: 'uppercase' }}>
         {label}
       </Text>
     </View>

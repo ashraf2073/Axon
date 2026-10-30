@@ -9,7 +9,7 @@ import { toast } from '../../lib/toast';
 import type { RootParams } from '../../nav/types';
 import { useOutbox } from '../../state/outbox';
 import { useSession } from '../../state/session';
-import { colors, fonts, radius, tint } from '../../theme';
+import { colors, fonts, fs, radius, tint } from '../../theme';
 import type { DateFormat } from '../../types';
 import { Button } from '../../ui/Button';
 import { Badge, Chip, ChipWrap } from '../../ui/Chips';
@@ -119,7 +119,7 @@ export function SettingsScreen({ navigation }: Props) {
               justifyContent: 'center',
             }}
           >
-            <Text style={{ fontFamily: fonts.head, fontSize: 20, color: owner ? colors.pinkLight : colors.blueLight }}>
+            <Text style={{ fontFamily: fonts.head, fontSize: fs(20), color: owner ? colors.pinkLight : colors.blueLight }}>
               {initials(profile.full_name)}
             </Text>
           </View>

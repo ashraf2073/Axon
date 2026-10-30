@@ -30,14 +30,23 @@ export function tint(hex: string, alpha = 0.12): string {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
+/**
+ * AXON uses one typeface, Patrick Hand. It has a single weight, so hierarchy comes from size and
+ * colour. Change the name here (and in App.tsx) to switch the whole app to another font.
+ */
+const PATRICK = 'PatrickHand_400Regular';
 export const fonts = {
-  head: 'Syne_800ExtraBold',
-  headBold: 'Syne_700Bold',
-  ui: 'Syne_600SemiBold',
-  body: 'DMSans_400Regular',
-  bodyMed: 'DMSans_500Medium',
-  bodyBold: 'DMSans_700Bold',
+  head: PATRICK,
+  headBold: PATRICK,
+  ui: PATRICK,
+  body: PATRICK,
+  bodyMed: PATRICK,
+  bodyBold: PATRICK,
 } as const;
+
+/** Patrick Hand has a smaller x-height than most fonts, so sizes written in the code are scaled up a little. */
+export const FONT_SCALE = 1.14;
+export const fs = (n: number): number => Math.round(n * FONT_SCALE * 2) / 2;
 
 export const radius = { sm: 8, md: 12, lg: 16, xl: 22, pill: 999 } as const;
 

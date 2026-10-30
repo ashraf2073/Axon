@@ -8,7 +8,7 @@ import { money } from '../lib/format';
 import { useData } from '../lib/useData';
 import { useBiz } from '../state/biz';
 import { useActiveStore, useSession } from '../state/session';
-import { colors, fonts, radius, tint } from '../theme';
+import { colors, fonts, fs, radius, tint } from '../theme';
 import { Chip } from './Chips';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
@@ -83,7 +83,7 @@ export function Island() {
             ) : null}
             {data && data.new_orders > 0 ? (
               <View style={styles.badge}>
-                <Text style={{ fontFamily: fonts.bodyBold, fontSize: 10, color: colors.white }}>{data.new_orders}</Text>
+                <Text style={{ fontFamily: fonts.bodyBold, fontSize: fs(10), color: colors.white }}>{data.new_orders}</Text>
               </View>
             ) : null}
             <Icon name="chevron-down" size={14} color={colors.muted} />
@@ -193,7 +193,7 @@ function Action({ icon, label, onPress }: { icon: IconName; label: string; onPre
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={styles.action}>
       <Icon name={icon} size={15} color={colors.blueLight} />
-      <Text style={{ fontFamily: fonts.ui, fontSize: 12, color: colors.text }} numberOfLines={1}>
+      <Text style={{ fontFamily: fonts.ui, fontSize: fs(12), color: colors.text }} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -216,8 +216,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border2,
   },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.pink },
-  pillName: { fontFamily: fonts.headBold, fontSize: 13, color: colors.text, flexShrink: 1 },
-  pillProfit: { fontFamily: fonts.headBold, fontSize: 12 },
+  pillName: { fontFamily: fonts.headBold, fontSize: fs(13), color: colors.text, flexShrink: 1 },
+  pillProfit: { fontFamily: fonts.headBold, fontSize: fs(12) },
   badge: {
     minWidth: 18,
     height: 18,

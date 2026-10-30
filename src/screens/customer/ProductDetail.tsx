@@ -9,7 +9,7 @@ import { useData } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
 import { addToCart } from '../../state/cartActions';
 import { useWishlist } from '../../state/wishlist';
-import { colors, radius } from '../../theme';
+import { colors, fonts, fs, radius } from '../../theme';
 import { Button } from '../../ui/Button';
 import { Badge } from '../../ui/Chips';
 import { Icon } from '../../ui/Icon';
@@ -104,7 +104,7 @@ export function ProductDetailScreen({ navigation, route }: Props) {
             </View>
 
             <View style={{ marginTop: 16 }}>
-              <Text style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 30, letterSpacing: 0.8, color: colors.pinkLight }}>
+              <Text style={{ fontFamily: fonts.head, fontSize: fs(30), letterSpacing: 0.8, color: colors.pinkLight }}>
                 {money(p.price, store?.currency ?? 'KES')}
                 <Text v="body"> / {p.unit}</Text>
               </Text>

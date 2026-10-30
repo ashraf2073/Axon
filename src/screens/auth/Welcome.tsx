@@ -3,7 +3,7 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 import { SLOGAN } from '../../lib/content';
 import type { RootParams } from '../../nav/types';
-import { colors, fonts, radius, tint } from '../../theme';
+import { colors, fonts, fs, radius, tint } from '../../theme';
 import type { Role } from '../../types';
 import { Button } from '../../ui/Button';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -20,12 +20,12 @@ export function WelcomeScreen({ navigation }: Props) {
       <View style={{ alignItems: 'center', marginTop: 26, marginBottom: 26 }}>
         <Logo size={84} pulse />
         <Text
-          style={{ fontFamily: fonts.head, fontSize: 34, letterSpacing: 10, color: colors.white, marginTop: 14, marginLeft: 10 }}
+          style={{ fontFamily: fonts.head, fontSize: fs(34), letterSpacing: 10, color: colors.white, marginTop: 14, marginLeft: 10 }}
         >
           AXON
         </Text>
         <Text
-          style={{ fontFamily: fonts.ui, fontSize: 11, letterSpacing: 3.5, color: colors.off, marginTop: 6, textTransform: 'uppercase' }}
+          style={{ fontFamily: fonts.ui, fontSize: fs(11), letterSpacing: 3.5, color: colors.off, marginTop: 6, textTransform: 'uppercase' }}
         >
           {SLOGAN}
         </Text>

@@ -9,7 +9,7 @@ import { useData } from '../../lib/useData';
 import type { OwnerNav } from '../../nav/types';
 import { useBiz } from '../../state/biz';
 import { useActiveStore, useSession } from '../../state/session';
-import { colors, radius, tint } from '../../theme';
+import { colors, fonts, fs, radius, tint } from '../../theme';
 import { AdviceCard } from '../../ui/Advice';
 import { Button } from '../../ui/Button';
 import { MonthlyBars, BarRow } from '../../ui/Charts';
@@ -61,7 +61,7 @@ export function DashboardScreen() {
             }}
           >
             <Text v="label">{loss ? 'Loss, all time' : 'Profit, all time'}</Text>
-            <Text style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 32, letterSpacing: 0.8, color: loss ? colors.red : colors.green, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={{ fontFamily: fonts.head, fontSize: fs(32), letterSpacing: 0.8, color: loss ? colors.red : colors.green, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
               {money(t.profit, cur)}
             </Text>
             <Text v="small" style={{ marginTop: 2 }}>

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { SLOGAN } from '../lib/content';
-import { colors, fonts } from '../theme';
+import { colors, fonts, fs } from '../theme';
 import { Logo } from './Logo';
 import { Text } from './Text';
 
@@ -32,7 +32,7 @@ export function Splash({ message }: { message?: string }) {
         <Text
           style={{
             fontFamily: fonts.head,
-            fontSize: 38,
+            fontSize: fs(38),
             letterSpacing: 12,
             color: colors.white,
             marginTop: 18,
@@ -44,7 +44,7 @@ export function Splash({ message }: { message?: string }) {
         <Text
           style={{
             fontFamily: fonts.ui,
-            fontSize: 11,
+            fontSize: fs(11),
             letterSpacing: 4,
             color: colors.off,
             marginTop: 8,

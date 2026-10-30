@@ -5,7 +5,7 @@ import { APP_VERSION, CONTACT } from '../../config';
 import { ABOUT, SLOGAN } from '../../lib/content';
 import { openLink } from '../../lib/links';
 import type { RootParams } from '../../nav/types';
-import { colors, fonts, radius, tint } from '../../theme';
+import { colors, fonts, fs, radius, tint } from '../../theme';
 import { Button } from '../../ui/Button';
 import { Card, Row, SectionTitle } from '../../ui/Layout';
 import { Logo } from '../../ui/Logo';
@@ -20,10 +20,10 @@ export function AboutScreen({ navigation }: Props) {
       <Header title="About AXON" />
       <View style={{ alignItems: 'center', marginTop: 4, marginBottom: 22 }}>
         <Logo size={88} pulse />
-        <Text style={{ fontFamily: fonts.head, fontSize: 34, letterSpacing: 10, color: colors.white, marginTop: 14, marginLeft: 10 }}>
+        <Text style={{ fontFamily: fonts.head, fontSize: fs(34), letterSpacing: 10, color: colors.white, marginTop: 14, marginLeft: 10 }}>
           AXON
         </Text>
-        <Text style={{ fontFamily: fonts.ui, fontSize: 11, letterSpacing: 3.5, color: colors.off, marginTop: 6, textTransform: 'uppercase' }}>
+        <Text style={{ fontFamily: fonts.ui, fontSize: fs(11), letterSpacing: 3.5, color: colors.off, marginTop: 6, textTransform: 'uppercase' }}>
           {SLOGAN}
         </Text>
         <Text v="tiny" style={{ marginTop: 8 }}>
@@ -58,7 +58,7 @@ export function AboutScreen({ navigation }: Props) {
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ fontFamily: fonts.headBold, fontSize: 12, color: colors.pinkLight }}>{i + 1}</Text>
+              <Text style={{ fontFamily: fonts.headBold, fontSize: fs(12), color: colors.pinkLight }}>{i + 1}</Text>
             </View>
             <Text v="body" style={{ flex: 1 }}>
               {s}

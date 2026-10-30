@@ -4,7 +4,7 @@ import type { CustomerTabParams } from '../../nav/types';
 import { useCart } from '../../state/cart';
 import { useCustomerOrdersRealtime } from '../../state/realtime';
 import { useSession } from '../../state/session';
-import { colors, fonts } from '../../theme';
+import { colors, fonts, fs } from '../../theme';
 import { Icon, type IconName } from '../../ui/Icon';
 import { CartScreen } from './Cart';
 import { MeScreen } from './Me';
@@ -43,8 +43,8 @@ export function CustomerTabs() {
         tabBarActiveTintColor: colors.pink,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle: { backgroundColor: colors.dk, borderTopColor: colors.border, borderTopWidth: 1 },
-        tabBarLabelStyle: { fontFamily: fonts.ui, fontSize: 10 },
-        tabBarBadgeStyle: { backgroundColor: colors.pink, color: colors.white, fontFamily: fonts.bodyBold, fontSize: 10 },
+        tabBarLabelStyle: { fontFamily: fonts.ui, fontSize: fs(10) },
+        tabBarBadgeStyle: { backgroundColor: colors.pink, color: colors.white, fontFamily: fonts.bodyBold, fontSize: fs(10) },
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >

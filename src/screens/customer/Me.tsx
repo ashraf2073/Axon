@@ -4,7 +4,7 @@ import { Alert, View } from 'react-native';
 import { initials } from '../../lib/format';
 import type { CustomerNav } from '../../nav/types';
 import { useSession } from '../../state/session';
-import { colors, fonts, radius, tint } from '../../theme';
+import { colors, fonts, fs, radius, tint } from '../../theme';
 import { Badge } from '../../ui/Chips';
 import { MenuRow } from '../../ui/Fields';
 import { Card, Row, SectionTitle } from '../../ui/Layout';
@@ -41,7 +41,7 @@ export function MeScreen() {
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ fontFamily: fonts.head, fontSize: 20, color: colors.blueLight }}>{initials(profile.full_name)}</Text>
+              <Text style={{ fontFamily: fonts.head, fontSize: fs(20), color: colors.blueLight }}>{initials(profile.full_name)}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <Text v="h3" numberOfLines={1}>

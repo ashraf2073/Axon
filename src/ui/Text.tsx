@@ -17,31 +17,29 @@ export type Variant =
   | 'numSm';
 
 /**
- * The heading font (Syne) draws plain digits as small, low "old-style" figures, so KSh 300 looked
- * like "KSh ʒoo". Lining figures are full height and sit on the line like the capitals around them.
- * Every Text in the app gets this, so numbers read the same everywhere.
+ * Every style uses Patrick Hand (see theme.ts). It has one weight, so the styles differ by size
+ * and colour. Line heights stay at 1.4 times the size or more: this font's tails (g, y, p) reach
+ * the very bottom of its line, and a tighter line would cut them off.
  */
-export const lining: TextStyle = { fontVariant: ['lining-nums'] };
-
 const base: Record<Variant, TextStyle> = {
-  display: { fontFamily: fonts.head, fontSize: 30, letterSpacing: 1.2, color: colors.text },
-  h1: { fontFamily: fonts.head, fontSize: 24, letterSpacing: 0.4, color: colors.text },
-  h2: { fontFamily: fonts.headBold, fontSize: 18, letterSpacing: 0.3, color: colors.text },
-  h3: { fontFamily: fonts.headBold, fontSize: 15, letterSpacing: 0.2, color: colors.text },
+  display: { fontFamily: fonts.head, fontSize: 36, letterSpacing: 0.6, color: colors.text },
+  h1: { fontFamily: fonts.head, fontSize: 29, letterSpacing: 0.3, color: colors.text },
+  h2: { fontFamily: fonts.headBold, fontSize: 22, letterSpacing: 0.2, color: colors.text },
+  h3: { fontFamily: fonts.headBold, fontSize: 18, color: colors.text },
   label: {
     fontFamily: fonts.ui,
-    fontSize: 11,
-    letterSpacing: 1.2,
+    fontSize: 13,
+    letterSpacing: 1,
     textTransform: 'uppercase',
     color: colors.muted,
   },
-  body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 21, color: colors.off },
-  bodyMed: { fontFamily: fonts.bodyMed, fontSize: 14, lineHeight: 21, color: colors.text },
-  bold: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.text },
-  small: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.off },
-  tiny: { fontFamily: fonts.ui, fontSize: 10, letterSpacing: 0.6, color: colors.muted },
-  num: { fontFamily: fonts.head, fontSize: 22, letterSpacing: 0.6, color: colors.text },
-  numSm: { fontFamily: fonts.headBold, fontSize: 16, letterSpacing: 0.3, color: colors.text },
+  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 23, color: colors.off },
+  bodyMed: { fontFamily: fonts.bodyMed, fontSize: 16, lineHeight: 23, color: colors.text },
+  bold: { fontFamily: fonts.bodyBold, fontSize: 16, color: colors.text },
+  small: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.off },
+  tiny: { fontFamily: fonts.ui, fontSize: 12, letterSpacing: 0.3, color: colors.muted },
+  num: { fontFamily: fonts.head, fontSize: 27, letterSpacing: 0.4, color: colors.text },
+  numSm: { fontFamily: fonts.headBold, fontSize: 19, letterSpacing: 0.2, color: colors.text },
 };
 
 interface Props extends TextProps {
@@ -56,7 +54,7 @@ export function Text({ v = 'body', color, center, style, ...rest }: Props) {
     <RNText
       maxFontSizeMultiplier={1.25}
       {...rest}
-      style={[lining, base[v], color ? { color } : null, center ? { textAlign: 'center' } : null, style]}
+      style={[base[v], color ? { color } : null, center ? { textAlign: 'center' } : null, style]}
     />
   );
 }

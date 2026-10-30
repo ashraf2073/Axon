@@ -2,11 +2,11 @@ import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type ImageStyle, type StyleProp } from 'react-native';
 import { money, qty as fmtQty } from '../lib/format';
-import { colors, fonts, radius, tint } from '../theme';
+import { colors, fonts, fs, radius, tint } from '../theme';
 import type { Currency, Product } from '../types';
 import { Badge } from './Chips';
 import { Icon } from './Icon';
-import { lining, Text } from './Text';
+import { Text } from './Text';
 
 export function ProductImage({ uri, style }: { uri: string | null | undefined; style?: StyleProp<ImageStyle> }) {
   if (uri) {
@@ -83,7 +83,7 @@ export function OwnerProductCard({
           style={[styles.sell, s.out ? { opacity: 0.4 } : null]}
         >
           <Icon name="shopping-bag" size={14} color={colors.white} />
-          <Text style={{ fontFamily: fonts.headBold, fontSize: 12, color: colors.white }}>Sell</Text>
+          <Text style={{ fontFamily: fonts.headBold, fontSize: fs(12), color: colors.white }}>Sell</Text>
         </Pressable>
       </View>
     </Pressable>
@@ -129,7 +129,7 @@ export function ShopProductCard({
         </Pressable>
         {s.out ? (
           <View style={styles.soldOut}>
-            <Text style={{ fontFamily: fonts.headBold, fontSize: 12, color: colors.white, letterSpacing: 1 }}>SOLD OUT</Text>
+            <Text style={{ fontFamily: fonts.headBold, fontSize: fs(12), color: colors.white, letterSpacing: 1 }}>SOLD OUT</Text>
           </View>
         ) : null}
       </View>
@@ -284,9 +284,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.text,
     fontFamily: fonts.headBold,
-    fontSize: 16,
+    fontSize: fs(16),
     paddingVertical: 0,
-    ...lining,
   },
 });
 

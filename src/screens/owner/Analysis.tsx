@@ -6,7 +6,7 @@ import { money, num, PERIODS, periodRange, type Period } from '../../lib/format'
 import { useData } from '../../lib/useData';
 import { useBiz } from '../../state/biz';
 import { useActiveStore } from '../../state/session';
-import { colors, expenseColor, expenseLabel, radius, tint } from '../../theme';
+import { colors, expenseColor, expenseLabel, fonts, fs, radius, tint } from '../../theme';
 import { AdviceCard } from '../../ui/Advice';
 import { Button } from '../../ui/Button';
 import { BarRow, MonthlyBars } from '../../ui/Charts';
@@ -76,7 +76,7 @@ export function AnalysisScreen() {
           >
             <Text v="label">{loss ? 'Net loss' : 'Net profit'}</Text>
             <Text
-              style={{ fontFamily: 'Syne_800ExtraBold', fontSize: 32, letterSpacing: 0.8, color: loss ? colors.red : colors.green, marginTop: 4 }}
+              style={{ fontFamily: fonts.head, fontSize: fs(32), letterSpacing: 0.8, color: loss ? colors.red : colors.green, marginTop: 4 }}
               numberOfLines={1}
               adjustsFontSizeToFit
             >

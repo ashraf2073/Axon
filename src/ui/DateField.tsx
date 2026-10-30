@@ -2,7 +2,7 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import React, { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { formatDate, toDateKey } from '../lib/format';
-import { colors, fonts, radius } from '../theme';
+import { colors, fonts, fs, radius } from '../theme';
 import type { DateFormat } from '../types';
 import { Icon } from './Icon';
 import { Text } from './Text';
@@ -61,7 +61,7 @@ export function DateField({
             }}
             placeholder="YYYY-MM-DD"
             placeholderTextColor={colors.muted}
-            style={{ flex: 1, color: colors.text, fontFamily: fonts.body, fontSize: 15, paddingVertical: 0 }}
+            style={{ flex: 1, color: colors.text, fontFamily: fonts.body, fontSize: fs(15), paddingVertical: 0 }}
           />
         </View>
       )}

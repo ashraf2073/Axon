@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, fonts, radius, tint } from '../theme';
+import { colors, fonts, fs, radius, tint } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
@@ -53,7 +53,7 @@ export function Button({
           <Text
             style={{
               fontFamily: fonts.headBold,
-              fontSize: size === 'sm' ? 12 : 14,
+              fontSize: size === 'sm' ? fs(12) : fs(14),
               letterSpacing: 0.4,
               color: tc,
             }}
