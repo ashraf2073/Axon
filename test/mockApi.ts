@@ -5,6 +5,7 @@
  * the type-check of the test folder fails and the double is updated with it.
  */
 import { AppError } from '../src/lib/errors';
+import { toDateKey } from '../src/lib/format';
 import type * as AccountReal from '../src/api/account';
 import type * as CustomerReal from '../src/api/customer';
 import type * as OwnerReal from '../src/api/owner';
@@ -219,10 +220,24 @@ export const accountApi: typeof AccountReal = guard({
 
 // ------------------------------------------------------------------- owner
 
+/**
+ * The same two rules as axon_analytics in supabase/schema.sql: a sale is counted by the moment it
+ * happened, an expense by its calendar day in the phone's time zone. Comparing both as plain text
+ * is wrong, because '2026-11-01' sorts before '2026-11-01T00:00:00.000Z': on the 1st of a month in
+ * UTC an expense dated that day fell outside "this month" (and the build failed that day).
+ */
 function analyticsFor(storeId: string, from: string | null, to: string | null): Analytics {
-  const inRange = (iso: string) => (!from || iso >= from) && (!to || iso < to);
-  const sales = backend.sales.filter((s) => s.store_id === storeId && inRange(s.sold_at));
-  const exps = backend.expenses.filter((e) => e.store_id === storeId && inRange(e.spent_on));
+  const fromAt = from ? new Date(from).getTime() : -Infinity;
+  const toAt = to ? new Date(to).getTime() : Infinity;
+  const fromDay = from ? toDateKey(new Date(from)) : null;
+  const toDay = to ? toDateKey(new Date(to)) : null;
+  const saleInRange = (iso: string) => {
+    const at = new Date(iso).getTime();
+    return at >= fromAt && at < toAt;
+  };
+  const dayInRange = (day: string) => (!fromDay || day >= fromDay) && (!toDay || day < toDay);
+  const sales = backend.sales.filter((s) => s.store_id === storeId && saleInRange(s.sold_at));
+  const exps = backend.expenses.filter((e) => e.store_id === storeId && dayInRange(e.spent_on));
   const byProduct = new Map<string, { name: string; units: number; revenue: number }>();
   sales.forEach((s) => {
     const cur = byProduct.get(s.product_name) ?? { name: s.product_name, units: 0, revenue: 0 };

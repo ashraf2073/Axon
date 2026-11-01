@@ -154,7 +154,7 @@ use route A with `--profile production` (an app bundle) and let EAS manage the s
 npm run check
 ```
 
-runs the type-check, 55 app tests (every screen flow against an in-memory backend, including offline) and 20 contract tests. The
+runs the type-check, 65 app tests (every screen flow against an in-memory backend, including offline) and 20 contract tests. The
 contract tests run the app's real API code against the real `supabase/schema.sql` inside a local Postgres
 (PGlite), as signed-in people with row-level security on, so a mismatch between the app and the database is caught
 before you build.
