@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text as RNText, type StyleProp, type TextProps, type TextStyle } from 'react-native';
+import { StyleSheet, Text as RNText, type StyleProp, type TextProps, type TextStyle } from 'react-native';
 import { colors, fonts } from '../theme';
 
 export type Variant =
@@ -42,6 +42,26 @@ const base: Record<Variant, TextStyle> = {
   numSm: { fontFamily: fonts.headBold, fontSize: 19, letterSpacing: 0.2, color: colors.text },
 };
 
+/**
+ * The shortest line, as a share of the font size, that keeps the whole letter. Patrick Hand's own
+ * line is 1.354 times the size, and the tails of g, y and p reach the bottom of it.
+ */
+export const MIN_LINE = 1.4;
+
+/**
+ * A line height is written in points, not as a share of the size. A style such as body (size 16,
+ * line 23) leaves its 23 behind when a screen makes the size bigger, and the letters are then cut
+ * off by a line that is too short for them (the AXON name on the first screen was). This raises
+ * the line height to fit the size that is finally used, and changes nothing else.
+ */
+export function fitLine(style: TextStyle): TextStyle {
+  const size = style.fontSize;
+  const line = style.lineHeight;
+  if (typeof size !== 'number' || typeof line !== 'number') return style;
+  const need = Math.ceil(size * MIN_LINE);
+  return line >= need ? style : { ...style, lineHeight: need };
+}
+
 interface Props extends TextProps {
   v?: Variant;
   color?: string;
@@ -49,12 +69,27 @@ interface Props extends TextProps {
   style?: StyleProp<TextStyle>;
 }
 
+/**
+ * True inside another Text. A piece of text that sits inside a line must not bring its own line
+ * height: it would shrink the line it shares with the bigger text around it (the price and its
+ * "/ kg"), so it takes the line height of the text around it instead.
+ */
+const InsideText = React.createContext(false);
+
 export function Text({ v = 'body', color, center, style, ...rest }: Props) {
+  const nested = React.useContext(InsideText);
+  const parts: StyleProp<TextStyle> = [
+    base[v],
+    color ? { color } : null,
+    center ? { textAlign: 'center' } : null,
+    style,
+  ];
+  const own = (StyleSheet.flatten(parts) ?? {}) as TextStyle;
+  const inherits = nested && StyleSheet.flatten(style)?.lineHeight === undefined;
+  const flat: TextStyle = inherits ? { ...own, lineHeight: undefined } : own;
   return (
-    <RNText
-      maxFontSizeMultiplier={1.25}
-      {...rest}
-      style={[base[v], color ? { color } : null, center ? { textAlign: 'center' } : null, style]}
-    />
+    <InsideText.Provider value>
+      <RNText maxFontSizeMultiplier={1.25} {...rest} style={fitLine(flat)} />
+    </InsideText.Provider>
   );
 }
