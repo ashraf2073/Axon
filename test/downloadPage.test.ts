@@ -40,6 +40,8 @@ test('the page gets the real checksum, size, version and address', () => {
   expect(html).toContain('size: "0.3 MB"');
   expect(html).toContain(`version: "${version}"`);
   expect(html).toContain('apkUrl: "axon.apk"');
+  // the three Download buttons carry the real link in the page itself, so they work without JavaScript
+  expect(html.match(/href="axon\.apk"/g)).toHaveLength(3);
   expect(html).toContain('https://some-owner.github.io/my-axon/');
   expect(html).not.toContain('ashraf2073.github.io/axon-erp');
   expect(readFileSync(path.join(out, 'sitemap.xml'), 'utf8')).toContain('https://some-owner.github.io/my-axon/');
@@ -62,6 +64,56 @@ test('the page is set in Patrick Hand from its own files, with nothing fetched f
   expect(font.subarray(0, 4).toString('latin1')).toBe('wOF2');
   expect(font.length).toBeLessThan(60_000);
   expect(readFileSync(path.join(out, 'fonts/LICENSE.txt'), 'utf8')).toContain('SIL Open Font License');
+});
+
+test('the page can live on one address while the APK file stays on another', () => {
+  const work = tmp();
+  const { apk, sha } = makeApk(work);
+  const out = path.join(work, 'site');
+  const page = 'https://axon-erp-5va3.onrender.com';
+  const file = 'https://ashraf2073.github.io/site-repo/axon.apk';
+  const log = execFileSync(
+    'node',
+    [
+      path.join(root, 'scripts/make-site.mjs'), '--apk', apk, '--out', out,
+      '--owner', 'ashraf2073', '--repo', 'site-repo', '--base', page, '--apk-url', file,
+    ],
+    { encoding: 'utf8' },
+  );
+  expect(log).toContain(`Page ready for ${page}/`);
+  const html = readFileSync(path.join(out, 'index.html'), 'utf8');
+  // search results and sharing use the page's own address
+  expect(html).toContain(`<link rel="canonical" href="${page}/">`);
+  expect(html).toContain(`<meta property="og:url" content="${page}/">`);
+  expect(html).toContain(`<meta property="og:image" content="${page}/og.png">`);
+  expect(html).toContain(`"url":"${page}/"`);
+  // every way to download opens the file where it really is, with or without JavaScript
+  expect(html).toContain(`"downloadUrl":"${file}"`);
+  expect(html).toContain(`apkUrl: "${file}"`);
+  expect(html.match(new RegExp(`href="${file}"`, 'g'))).toHaveLength(3);
+  expect(html).not.toContain('href="axon.apk"');
+  expect(html).not.toContain('ashraf2073.github.io/axon-erp');
+  expect(readFileSync(path.join(out, 'sitemap.xml'), 'utf8')).toContain(`${page}/`);
+  expect(readFileSync(path.join(out, 'robots.txt'), 'utf8')).toContain(`${page}/sitemap.xml`);
+  // the file is still put beside the page, for whichever host serves it
+  expect(createHash('sha256').update(readFileSync(path.join(out, 'axon.apk'))).digest('hex')).toBe(sha);
+});
+
+test('an address that is not https, or a file address that is not an APK, stops the build', () => {
+  const run = (...extra: string[]) => {
+    const work = tmp();
+    const { apk } = makeApk(work);
+    return execFileSync(
+      'node',
+      [path.join(root, 'scripts/make-site.mjs'), '--apk', apk, '--out', path.join(work, 'site'), '--owner', 'a', '--repo', 'b', ...extra],
+      { stdio: 'pipe' },
+    );
+  };
+  expect(() => run('--base', 'http://axon-erp.example.com')).toThrow();
+  expect(() => run('--base', 'not a web address')).toThrow();
+  expect(() => run('--apk-url', 'https://example.com/axon.zip')).toThrow();
+  expect(() => run('--apk-url', 'http://example.com/axon.apk')).toThrow();
+  expect(() => run('--base', 'https://axon-erp-5va3.onrender.com', '--apk-url', 'https://example.com/axon.apk')).not.toThrow();
 });
 
 test('the share picture is the size the page says it is', () => {
