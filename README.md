@@ -101,13 +101,15 @@ If you name the public repository something else, change `SITE_REPO` at the top 
 The page shows the real file size and SHA-256 of the APK, filled in by the build. When the token expires the build still
 works and keeps the APK; only the publish step fails until you make a new token.
 
-**Where the page is published now.** It is live at https://ashraf2073.github.io/axon---edge-of-operations/ . That is the
-`gh-pages` branch of the public repository `axon---edge-of-operations`, which holds only the page and the APK (the other
-branch of that repository is an old upload). To put a newer APK there, run
-`node scripts/make-site.mjs --apk <file> --out <folder> --owner ashraf2073 --repo axon---edge-of-operations`, commit the
-folder as one commit and force-push it to `gh-pages` (`bash scripts/publish-site.sh <folder> <remote url> gh-pages` does
-this). GitHub publishes the branch by itself. Because that public repository still holds an old copy of the app with the
-admin passcode in it, change the passcode in the app (Admin, Change passcode) while the repository stays public.
+**Where the page is published now.** The page's main address is https://axon-erp-5va3.onrender.com , a Render static site
+that deploys the `gh-pages` branch of the public repository `axon---edge-of-operations` (publish directory `.`). GitHub
+Pages serves the same branch at https://ashraf2073.github.io/axon---edge-of-operations/ , and the Download buttons open
+the APK from there, because Render's free workspace includes only 5 GB of bandwidth a month. The branch holds only the
+page and the APK (the other branch of that repository is an old upload). To put a newer APK there, run
+`node scripts/make-site.mjs --apk <file> --out <folder> --owner ashraf2073 --repo axon---edge-of-operations --base https://axon-erp-5va3.onrender.com --apk-url https://ashraf2073.github.io/axon---edge-of-operations/axon.apk`,
+commit the folder as one commit and force-push it to `gh-pages` (`bash scripts/publish-site.sh <folder> <remote url>
+gh-pages` does this). Both hosts rebuild by themselves. Because that public repository still holds an old copy of the app
+with the admin passcode in it, change the passcode in the app (Admin, Change passcode) while the repository stays public.
 
 **C. On your own computer with Android Studio and JDK 17:**
 
