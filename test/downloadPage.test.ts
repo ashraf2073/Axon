@@ -48,6 +48,32 @@ test('the page gets the real checksum, size, version and address', () => {
   expect(createHash('sha256').update(readFileSync(path.join(out, 'axon.apk'))).digest('hex')).toBe(sha);
 });
 
+test('the page is set in Patrick Hand from its own files, with nothing fetched from other sites', () => {
+  const { out } = build();
+  const html = readFileSync(path.join(out, 'index.html'), 'utf8');
+  expect(html).toContain('@font-face{font-family:"Patrick Hand"');
+  expect(html).toContain('fonts/PatrickHand-Latin.woff2');
+  // Patrick Hand has one weight, so the page never asks for a bold and never fakes one
+  expect(html).toContain('font-synthesis:none');
+  expect(html).not.toMatch(/font(-weight)?:\s*(500|600|700|800)/);
+  expect(html).not.toMatch(/Syne|DM Sans|googleapis|gstatic/);
+  // the font file is a real WOFF2, small enough for a quick first load, and carries its license
+  const font = readFileSync(path.join(out, 'fonts/PatrickHand-Latin.woff2'));
+  expect(font.subarray(0, 4).toString('latin1')).toBe('wOF2');
+  expect(font.length).toBeLessThan(60_000);
+  expect(readFileSync(path.join(out, 'fonts/LICENSE.txt'), 'utf8')).toContain('SIL Open Font License');
+});
+
+test('the share picture is the size the page says it is', () => {
+  const { out } = build();
+  const html = readFileSync(path.join(out, 'index.html'), 'utf8');
+  const png = readFileSync(path.join(out, 'og.png'));
+  expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
+  const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  expect(html).toContain(`<meta property="og:image:width" content="${w}">`);
+  expect(html).toContain(`<meta property="og:image:height" content="${h}">`);
+});
+
 test('a missing APK stops the build instead of publishing a page with no file', () => {
   const out = path.join(tmp(), 'site');
   expect(() =>

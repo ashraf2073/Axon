@@ -1,0 +1,8 @@
+Patrick Hand (PatrickHand-Latin.woff2)
+Copyright (c) 2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+The license and its FAQ are at https://openfontlicense.org (also http://scripts.sil.org/OFL).
+
+The file here is the Latin part of the original font (basic Latin, Latin-1, common punctuation),
+stored as WOFF2 so the page loads quickly. The copyright and license notes are kept inside the file.

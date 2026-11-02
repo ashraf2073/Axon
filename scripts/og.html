@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Source of site/og.png (1200 x 630), the picture people see when the page link is shared.
+  To draw it again after a change (needs Playwright), from the project folder:
+    npx playwright screenshot --viewport-size=1200,630 --wait-for-timeout=800 "file://$PWD/scripts/og.html" site/og.png
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face{font-family:"Patrick Hand";src:url(../site/fonts/PatrickHand-Latin.woff2) format("woff2")}
+html,body{margin:0;width:1200px;height:630px;background:#05060f;overflow:hidden}
+body{position:relative;font-family:"Patrick Hand",sans-serif;color:#eef0fa;font-synthesis:none}
+.glow{position:absolute;right:-150px;top:-90px;width:860px;height:860px;border-radius:50%;background:radial-gradient(circle,rgba(0,86,179,.46),rgba(255,105,180,.15) 55%,transparent 72%)}
+h1{position:absolute;left:84px;top:118px;margin:0;font-weight:400;font-size:150px;line-height:1.2;letter-spacing:.04em;white-space:nowrap}
+p{position:absolute;left:90px;top:320px;margin:0;width:600px;font-size:54px;line-height:1.3;color:#a0a8c9}
+.cta{position:absolute;left:90px;top:490px;font-size:38px;line-height:1.4;color:#ff69b4;letter-spacing:.04em}
+svg{position:absolute;right:110px;top:130px;width:340px;height:340px;overflow:visible}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<h1>AXON ERP</h1>
+<p>Run your shop, farm or company from one phone.</p>
+<div class="cta">Download the Android app</div>
+<svg viewBox="0 0 64 64" aria-hidden="true">
+  <defs><filter id="glow" x="-80%" y="-200%" width="260%" height="500%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+  <path d="M13 55 L28 9" stroke="#5aa2ff" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+  <path d="M51 55 L36 9" stroke="#5aa2ff" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+  <rect x="19.25" y="35.25" width="25.5" height="5.5" rx="2.75" fill="#ff69b4" filter="url(#glow)"/>
+</svg>
+</body>
+</html>
