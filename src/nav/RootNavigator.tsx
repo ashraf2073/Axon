@@ -2,6 +2,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React from 'react';
 import { IS_CONFIGURED } from '../config';
 import { AccountErrorScreen, ConsentScreen, ProfileMissingScreen, SetupRequiredScreen } from '../screens/auth/Gates';
+import { ConfirmEmailScreen } from '../screens/auth/ConfirmEmail';
 import { LoginScreen } from '../screens/auth/Login';
 import { ResetScreen } from '../screens/auth/Reset';
 import { SignupScreen } from '../screens/auth/Signup';
@@ -118,6 +119,7 @@ export function RootNavigator() {
           <Stack.Screen name="Welcome" component={WelcomeScreen} />
           <Stack.Screen name="Login" component={LoginScreen} />
           <Stack.Screen name="Signup" component={SignupScreen} />
+          <Stack.Screen name="ConfirmEmail" component={ConfirmEmailScreen} />
           <Stack.Screen name="Reset" component={ResetScreen} />
           {infoScreens()}
         </>

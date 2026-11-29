@@ -24,15 +24,22 @@ Stack: Expo SDK 58 (React Native 0.88, TypeScript) and Supabase (Postgres, Auth,
    small files in `supabase/parts` instead (`part-1-of-6.sql` to `part-6-of-6.sql`): paste and Run each one, in order,
    in a new query. Together they are exactly `schema.sql`. After changing `schema.sql`, run `node scripts/split-schema.mjs`.
 3. In Supabase, open SQL Editor, New query, paste the whole file, press Run. It is safe to run again after updates.
-4. Authentication, Providers, Email: the simplest setup is to turn off "Confirm email". The app also works with it
-   on, and then asks new people to confirm their email before logging in.
-5. **Forgot-password emails (needed once).** The app resets a forgotten password with a 6-digit code sent by email.
-   In Supabase open Authentication, Emails, Reset Password, and replace the message with the contents of
-   `supabase/reset-password-email.html`. It must contain `{{ .Token }}`. Without it the email has a link instead of
-   the code, and the code box cannot work.
+4. Authentication, Providers, Email: "Confirm email" can be on or off. The app works either way. When it is on, a new
+   person is asked for a code from the email right after signing up (see step 5).
+5. **The emails (needed once).** Every email the app relies on carries a short code ({{ .Token }}) that is typed into
+   the app: confirm sign-up, forgot password, and the check before a password change. The branded templates are in
+   `supabase/emails` (7 files, plus `emails.json` with the subjects). Nobody has to paste them: add the secrets
+   `SUPABASE_ACCESS_TOKEN` (from supabase.com/dashboard/account/tokens), `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`
+   in the repository, then open Actions, "AXON email setup", Run workflow, and choose `send-emails`. The full steps
+   are at the top of `.github/workflows/axon-email-setup.yml`. To change the wording or the look, edit
+   `scripts/make-emails.mjs`; `send-emails` rebuilds the files before it sends them. The logo in the emails is `icon.png` of the
+   download page; set `LOGO_URL` when running the script to use another public picture.
 6. Supabase's built-in email sender is limited to a few emails an hour and is meant for testing. Before real customers
-   use the app, set your own sender: Authentication, Emails, SMTP Settings. A Gmail address with an App Password works
-   and costs nothing.
+   use the app, set your own sender. With a Gmail address, the `send-emails` workflow sets it (host `smtp.gmail.com`,
+   port 465, your address as user, a Google App Password as password). Make the App Password at
+   myaccount.google.com/apppasswords (2-Step Verification must be on); it is not your normal Gmail password. A
+   free Gmail account sends about 500 emails a day, and Supabase allows 30 an hour until you raise it under
+   Authentication, Rate Limits. By hand: Authentication, Emails, SMTP Settings.
 7. Project Settings, API: copy the Project URL and the `anon` (or "publishable") key.
 
 Never put the `service_role` or "secret" key in the app.
@@ -126,7 +133,8 @@ use route A with `--profile production` (an app bundle) and let EAS manage the s
 ## 5. Using the app
 
 * Pick "I run a business" or "I am a customer". Sign up, and owners then create their business profile. A forgotten
-  password is reset with a 6-digit code emailed to the account.
+  password is reset with a 6-digit code emailed to the account. Sign-up confirmation and changing the password after
+  a long time signed in use the same kind of code.
 * **Customers and stores.** Every customer has one AXON account, like on Jumia, and can order from any store. Each
   order records which store it went to and which account placed it. A store owner sees only the orders placed with
   their own store, so another owner's customers never appear. Sales tab, Customers lists everyone who ordered, marks
@@ -178,8 +186,10 @@ before you build.
   sign up as an owner, add an item, sign up as a customer, order it, complete it.
 * The Privacy Policy text in the app is a plain-language draft. Please have it reviewed before you publish.
 * The admin passcode is visible to anyone who can read `schema.sql`, so keep the repository private or change it in the app.
-* Password reset depends on Supabase sending the email. It was tested against a pretend email service, not a live
-  Supabase project, so send yourself one reset after setup. Anyone who can read an account's inbox can reset its password.
+* Every email (confirm sign-up, password reset, password-change check) depends on Supabase and Gmail
+  sending it. They were tested against a pretend email service, not a live Supabase project, and the apply workflow
+  was tested against a local stand-in for the Supabase API. After setup, sign up with a real address and send yourself
+  one reset and one login code. Anyone who can read an account's inbox can reset its password.
 * Offline sales use the stock the phone last saw. If two phones sell the same last item offline, the second sale is
   refused when it is sent and waits for the owner to decide.
 * A phone with no signal cannot start the app for the first time (no login yet), and a login unused for a very long time

@@ -8,6 +8,7 @@ export type RootParams = {
   Welcome: undefined;
   Login: { role: Role };
   Signup: { role: Role };
+  ConfirmEmail: { role: Role; email: string };
   Reset: undefined;
   AdminGate: undefined;
   AdminPanel: { code: string };

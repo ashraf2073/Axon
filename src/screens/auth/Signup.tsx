@@ -31,7 +31,6 @@ export function SignupScreen({ navigation, route }: Props) {
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmEmail, setConfirmEmail] = useState(false);
 
   const errs = {
     name: name.trim().length < 2 ? 'Enter your full name.' : null,
@@ -50,7 +49,8 @@ export function SignupScreen({ navigation, route }: Props) {
     try {
       const { needsConfirmation } = await signUp({ email, password, fullName: name, phone, role });
       if (needsConfirmation) {
-        setConfirmEmail(true);
+        // the confirmation email carries a code that is typed into the app
+        navigation.navigate('ConfirmEmail', { role, email: email.trim().toLowerCase() });
       } else {
         await signIn(role, email, password);
         void syncConsent();
@@ -61,20 +61,6 @@ export function SignupScreen({ navigation, route }: Props) {
       setBusy(false);
     }
   };
-
-  if (confirmEmail) {
-    return (
-      <Screen>
-        <Header title="Check your email" back={false} />
-        <Notice tone="good">
-          <Text v="body" color={colors.text}>
-            We sent a confirmation link to {email.trim()}. Open it, then come back and log in.
-          </Text>
-        </Notice>
-        <Button title="Go to login" onPress={() => navigation.replace('Login', { role })} />
-      </Screen>
-    );
-  }
 
   const show = (k: keyof typeof errs) => (touched ? errs[k] : null);
 

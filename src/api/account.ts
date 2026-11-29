@@ -1,5 +1,13 @@
 import { IMAGE_BUCKET } from '../config';
-import { AppError, check, friendly } from '../lib/errors';
+import {
+  AppError,
+  EmailNotConfirmed,
+  ReauthNeeded,
+  check,
+  friendly,
+  isEmailNotConfirmed,
+  isReauthNeeded,
+} from '../lib/errors';
 import { supabase } from '../lib/supabase';
 import type { Feedback, FeedbackPriority, FeedbackType, Profile, Role } from '../types';
 
@@ -30,6 +38,31 @@ export async function passwordLogin(email: string, password: string): Promise<vo
     email: email.trim().toLowerCase(),
     password,
   });
+  if (error) {
+    if (isEmailNotConfirmed(error)) throw new EmailNotConfirmed(friendly(error));
+    throw new AppError(friendly(error));
+  }
+}
+
+// ---- confirm a new account with a code sent by email ----------------------------------------
+//
+// The app never asks anyone to open an email link: a link opens in the browser, not in the app,
+// and mail scanners can use it up before the person does. The confirmation email carries a short
+// code ({{ .Token }} in supabase/emails) that is typed into the app instead.
+
+/** Sends the sign-up confirmation code again (Supabase allows one email a minute). */
+export async function resendSignupCode(email: string): Promise<void> {
+  const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+  if (error) throw new AppError(friendly(error));
+}
+
+/** Checks the code from the confirmation email. On success Supabase starts the login by itself. */
+export async function confirmSignupCode(email: string, code: string): Promise<void> {
+  const { error } = await supabase.auth.verifyOtp({
+    email: email.trim().toLowerCase(),
+    token: code.replace(/\s+/g, ''),
+    type: 'signup',
+  });
   if (error) throw new AppError(friendly(error));
 }
 
@@ -42,8 +75,26 @@ export async function updateProfile(
   check({ data: true, error: res.error });
 }
 
-export async function changePassword(newPassword: string): Promise<void> {
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
+/**
+ * Sets a new password. When Supabase has "Secure password change" on and the login is older than a
+ * day it refuses with ReauthNeeded; the screen then calls requestReauthCode and tries again with
+ * the code from that email.
+ */
+export async function changePassword(newPassword: string, code?: string): Promise<void> {
+  const { error } = await supabase.auth.updateUser(
+    code ? { password: newPassword, nonce: code.replace(/\s+/g, '') } : { password: newPassword },
+  );
+  if (error) {
+    if (!code && isReauthNeeded(error)) {
+      throw new ReauthNeeded('For your safety we emailed you a code. Enter it below to confirm it is you.');
+    }
+    throw new AppError(friendly(error));
+  }
+}
+
+/** Emails the code that confirms a sensitive change such as a new password. */
+export async function requestReauthCode(): Promise<void> {
+  const { error } = await supabase.auth.reauthenticate();
   if (error) throw new AppError(friendly(error));
 }
 

@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { friendly, isValidEmail } from '../../lib/errors';
+import { resendSignupCode } from '../../api/account';
+import { EmailNotConfirmed, friendly, isValidEmail } from '../../lib/errors';
 import type { RootParams } from '../../nav/types';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
@@ -22,6 +23,7 @@ export function LoginScreen({ navigation, route }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
 
   const owner = role === 'owner';
   const emailErr = touched && !isValidEmail(email) ? 'Enter a valid email address.' : null;
@@ -30,11 +32,30 @@ export function LoginScreen({ navigation, route }: Props) {
   const submit = async () => {
     setTouched(true);
     setError(null);
+    setUnconfirmed(false);
     if (!isValidEmail(email) || !password) return;
     setBusy(true);
     try {
       await signIn(role, email, password);
       // the app switches to the right home screen by itself
+    } catch (e) {
+      setError(friendly(e));
+      setUnconfirmed(e instanceof EmailNotConfirmed);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Emails a new confirmation code, then opens the screen where it is typed. */
+  const sendCode = async () => {
+    setTouched(true);
+    setError(null);
+    if (!isValidEmail(email)) return;
+    setBusy(true);
+    try {
+      await resendSignupCode(email);
+      setUnconfirmed(false);
+      navigation.navigate('ConfirmEmail', { role, email: email.trim().toLowerCase() });
     } catch (e) {
       setError(friendly(e));
     } finally {
@@ -58,6 +79,15 @@ export function LoginScreen({ navigation, route }: Props) {
       </View>
 
       {error ? <Notice tone="bad">{<Text v="body" color={colors.text}>{error}</Text>}</Notice> : null}
+      {unconfirmed ? (
+        <Button
+          title="Email me a confirmation code"
+          variant="blue"
+          onPress={() => void sendCode()}
+          loading={busy}
+          style={{ marginBottom: 16 }}
+        />
+      ) : null}
 
       <Input
         label="Email"

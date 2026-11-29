@@ -32,6 +32,16 @@ export const backend = {
   seq: 0,
   /** codes the pretend email service "sent", by email address */
   resetCodes: {} as Record<string, string>,
+  /** new accounts must confirm their email with a code before they can log in */
+  requireConfirm: false,
+  /** emails that signed up but never confirmed */
+  unconfirmed: [] as string[],
+  /** sign-up confirmation codes the pretend email service "sent", by email address */
+  emailCodes: {} as Record<string, string>,
+  /** changing the password needs a code from the email first (Supabase "Secure password change") */
+  requireReauth: false,
+  /** the code the pretend email service sent for that, once asked for */
+  reauthCode: '',
   /** how the last sign-out was asked for: this phone only, or every device */
   lastSignOutScope: '' as string,
   /** every request fails like a dead connection */
@@ -68,6 +78,11 @@ export function resetBackend() {
   backend.adminCode = 'axon2026';
   backend.seq = 0;
   backend.resetCodes = {};
+  backend.requireConfirm = false;
+  backend.unconfirmed = [];
+  backend.emailCodes = {};
+  backend.requireReauth = false;
+  backend.reauthCode = '';
   backend.lastSignOutScope = '';
   backend.offline = false;
   backend.tokenExpired = false;

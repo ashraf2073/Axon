@@ -4,7 +4,7 @@
  * They are typed against the real modules, so if a real function changes shape
  * the type-check of the test folder fails and the double is updated with it.
  */
-import { AppError } from '../src/lib/errors';
+import { AppError, EmailNotConfirmed, ReauthNeeded } from '../src/lib/errors';
 import { toDateKey } from '../src/lib/format';
 import type * as AccountReal from '../src/api/account';
 import type * as CustomerReal from '../src/api/customer';
@@ -126,17 +126,50 @@ export const accountApi: typeof AccountReal = guard({
       consent_at: null,
       consent_contact: false,
     });
+    if (backend.requireConfirm) {
+      const e = input.email.trim().toLowerCase();
+      backend.unconfirmed.push(e);
+      backend.emailCodes[e] = '123456';
+      return { needsConfirmation: true };
+    }
     return { needsConfirmation: false };
   },
   passwordLogin: async (email, password) => {
     const acc = backend.accounts.find((a) => a.email === email.trim().toLowerCase());
     if (!acc || acc.password !== password) throw new AppError('Wrong email or password.');
+    if (backend.unconfirmed.includes(acc.email)) {
+      throw new EmailNotConfirmed('Please confirm your email first. We can send you a code to do it.');
+    }
     backend.session = { user: { id: acc.id, email: acc.email } };
     emitAuth('SIGNED_IN');
   },
-  changePassword: async (pw) => {
+  changePassword: async (pw, code) => {
+    if (backend.requireReauth) {
+      if (!code) throw new ReauthNeeded('For your safety we emailed you a code. Enter it below to confirm it is you.');
+      if (code !== backend.reauthCode) {
+        throw new AppError('That code is wrong or has expired. Check the newest email, or ask for a new code.');
+      }
+    }
     const acc = backend.accounts.find((a) => a.id === uid());
     if (acc) acc.password = pw;
+  },
+  requestReauthCode: async () => {
+    backend.reauthCode = '654321';
+  },
+  resendSignupCode: async (email) => {
+    const e = email.trim().toLowerCase();
+    if (backend.unconfirmed.includes(e)) backend.emailCodes[e] = '123456';
+  },
+  confirmSignupCode: async (email, code) => {
+    const e = email.trim().toLowerCase();
+    const acc = backend.accounts.find((a) => a.email === e);
+    if (!acc || backend.emailCodes[e] !== code.replace(/\s+/g, '')) {
+      throw new AppError('That code is wrong or has expired. Check the newest email, or ask for a new code.');
+    }
+    delete backend.emailCodes[e];
+    backend.unconfirmed = backend.unconfirmed.filter((x) => x !== e);
+    backend.session = { user: { id: acc.id, email: acc.email } };
+    emitAuth('SIGNED_IN');
   },
   updateProfile: async (userId, patch) => {
     const row = backend.profiles.find((p) => p.id === userId);

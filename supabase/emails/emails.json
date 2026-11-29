@@ -1,0 +1,118 @@
+[
+  {
+    "key": "confirm-signup",
+    "label": "Confirm sign up",
+    "file": "confirm-signup.html",
+    "subjectField": "mailer_subjects_confirmation",
+    "contentField": "mailer_templates_confirmation_content",
+    "notifyField": null,
+    "subject": "Your AXON code: time to make it official",
+    "variables": [
+      "Email",
+      "SiteURL",
+      "Data",
+      "Token",
+      "TokenHash"
+    ]
+  },
+  {
+    "key": "invite-user",
+    "label": "Invite user",
+    "file": "invite-user.html",
+    "subjectField": "mailer_subjects_invite",
+    "contentField": "mailer_templates_invite_content",
+    "notifyField": null,
+    "subject": "You have been invited to AXON",
+    "variables": [
+      "Email",
+      "SiteURL",
+      "Data",
+      "ConfirmationURL",
+      "Token",
+      "TokenHash",
+      "RedirectTo"
+    ]
+  },
+  {
+    "key": "change-email",
+    "label": "Change email address",
+    "file": "change-email.html",
+    "subjectField": "mailer_subjects_email_change",
+    "contentField": "mailer_templates_email_change_content",
+    "notifyField": null,
+    "subject": "Confirm your new AXON email address",
+    "variables": [
+      "Email",
+      "SiteURL",
+      "Data",
+      "NewEmail",
+      "Token",
+      "TokenHash",
+      "ConfirmationURL",
+      "RedirectTo"
+    ]
+  },
+  {
+    "key": "reset-password",
+    "label": "Reset password",
+    "file": "reset-password.html",
+    "subjectField": "mailer_subjects_recovery",
+    "contentField": "mailer_templates_recovery_content",
+    "notifyField": null,
+    "subject": "Reset your AXON password",
+    "variables": [
+      "Email",
+      "SiteURL",
+      "Data",
+      "Token",
+      "TokenHash",
+      "ConfirmationURL",
+      "RedirectTo"
+    ]
+  },
+  {
+    "key": "reauthentication",
+    "label": "Reauthentication",
+    "file": "reauthentication.html",
+    "subjectField": "mailer_subjects_reauthentication",
+    "contentField": "mailer_templates_reauthentication_content",
+    "notifyField": null,
+    "subject": "Your AXON security code",
+    "variables": [
+      "Email",
+      "SiteURL",
+      "Data",
+      "Token",
+      "TokenHash"
+    ]
+  },
+  {
+    "key": "password-changed",
+    "label": "Password changed",
+    "file": "password-changed.html",
+    "subjectField": "mailer_subjects_password_changed_notification",
+    "contentField": "mailer_templates_password_changed_notification_content",
+    "notifyField": "mailer_notifications_password_changed_enabled",
+    "subject": "Your AXON password was changed",
+    "variables": [
+      "Email",
+      "SiteURL",
+      "Data"
+    ]
+  },
+  {
+    "key": "email-changed",
+    "label": "Email address changed",
+    "file": "email-changed.html",
+    "subjectField": "mailer_subjects_email_changed_notification",
+    "contentField": "mailer_templates_email_changed_notification_content",
+    "notifyField": "mailer_notifications_email_changed_enabled",
+    "subject": "Your AXON email address was changed",
+    "variables": [
+      "Email",
+      "SiteURL",
+      "Data",
+      "OldEmail"
+    ]
+  }
+]

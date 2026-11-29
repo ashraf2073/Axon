@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { passwordLogin } from '../api/account';
+import { confirmSignupCode, passwordLogin } from '../api/account';
 import { listMyStores } from '../api/owner';
 import { clearCache } from '../lib/cache';
 import { AppError, friendly, isNetworkError } from '../lib/errors';
@@ -55,6 +55,8 @@ interface SessionState {
   init: () => () => void;
   loadAccount: (opts?: { force?: boolean }) => Promise<void>;
   signIn: (role: Role, email: string, password: string) => Promise<void>;
+  /** Confirms a new account with the code from its email, which also logs the person in. */
+  confirmSignup: (role: Role, email: string, code: string) => Promise<void>;
   /** 'local' ends the login on this phone only; 'global' (the default) ends it on every device. */
   signOut: (scope?: 'global' | 'local') => Promise<void>;
   reset: () => void;
@@ -212,6 +214,16 @@ export const useSession = create<SessionState>((set, get) => {
       set({ pendingRole: role });
       try {
         await passwordLogin(email, password);
+        await get().loadAccount({ force: true });
+      } finally {
+        set({ pendingRole: null });
+      }
+    },
+
+    confirmSignup: async (role, email, code) => {
+      set({ pendingRole: role });
+      try {
+        await confirmSignupCode(email, code);
         await get().loadAccount({ force: true });
       } finally {
         set({ pendingRole: null });
