@@ -1,0 +1,113 @@
+# AXON email setup, done entirely from the GitHub website (no computer needed).
+#
+# Step 1 - put this update into the repository
+#   1. Upload apply-email-update.mjs to the main page of the repository (Add file > Upload files).
+#   2. Actions tab > "AXON email setup" > Run workflow > choose update-app > Run.
+#      It copies the update in, saves it to the repository, and starts a new APK build.
+#
+# Step 2 - put the emails and Resend into Supabase
+#   Add these under Settings > Secrets and variables > Actions > New repository secret:
+#     SUPABASE_URL            already there for the APK build
+#     SUPABASE_ACCESS_TOKEN   supabase.com/dashboard/account/tokens > Generate new token
+#     RESEND_API_KEY          resend.com > API Keys
+#     SMTP_FROM_EMAIL         the sender, like no-reply@yourdomain.com. Its domain must be verified in
+#                             Resend, otherwise Resend only delivers to your own address.
+#   Then: Actions tab > "AXON email setup" > Run workflow > choose send-emails > Run.
+#   Run it again whenever the emails change.
+name: AXON email setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "update-app: copy this update into the repository. send-emails: put the emails and Resend into Supabase."
+        type: choice
+        required: true
+        default: update-app
+        options:
+          - update-app
+          - send-emails
+      site_url:
+        description: "send-emails only, optional: the Site URL to set in Supabase (for example your download page address)"
+        required: false
+        default: ""
+
+jobs:
+  update-app:
+    if: github.event.inputs.step == 'update-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Copy the update in
+        run: |
+          set -eu
+          file=$(ls apply-email-update*.mjs 2>/dev/null | head -n 1 || true)
+          if [ -z "$file" ]; then
+            echo "apply-email-update.mjs is not in the repository. Upload it on the main page (Add file > Upload files), then run this again."
+            exit 1
+          fi
+          node "$file" | tee "$RUNNER_TEMP/apply.log"
+          node scripts/make-emails.mjs
+          rm -f apply-email-update*.mjs
+          { echo "### Update"; echo '```'; cat "$RUNNER_TEMP/apply.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save it to the repository
+        run: |
+          set -eu
+          git config user.name "AXON update"
+          git config user.email "axon-update@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing new to save." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git commit -q -m "Email codes for sign-up, branded Supabase emails, one-tap email setup"
+          git push
+          echo "Saved to the repository." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start a new APK build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run apk.yml --ref "${{ github.ref_name }}" \
+            && echo "A new APK build was started (Actions tab > Build Android APK)." >> "$GITHUB_STEP_SUMMARY" \
+            || echo "Could not start the APK build by itself. Run it from the Actions tab." >> "$GITHUB_STEP_SUMMARY"
+
+  send-emails:
+    if: github.event.inputs.step == 'send-emails'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      SMTP_FROM_EMAIL: ${{ secrets.SMTP_FROM_EMAIL }}
+      SITE_URL: ${{ github.event.inputs.site_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the secrets are there
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "Add the secrets SUPABASE_URL and SUPABASE_ACCESS_TOKEN (Settings > Secrets and variables > Actions). The steps are at the top of .github/workflows/axon-email-setup.yml."
+            exit 1
+          fi
+
+      - name: Make sure the email files are up to date
+        run: node scripts/make-emails.mjs
+
+      - name: Send them to Supabase
+        run: node scripts/push-emails.mjs
