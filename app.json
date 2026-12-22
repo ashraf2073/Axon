@@ -41,7 +41,13 @@
         "expo-image-picker",
         {
           "photosPermission": "AXON needs your photos so you can add pictures of your items and your business logo.",
-          "cameraPermission": "AXON needs the camera so you can take pictures of your items."
+          "cameraPermission": "AXON needs the camera so you can take pictures of your items, your business and your documents."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "AXON uses your location to show the shops closest to you, and to place your business on the map. It is only used while the app is open."
         }
       ],
       "@react-native-community/datetimepicker",

@@ -8,9 +8,10 @@ import { AppError, EmailNotConfirmed, ReauthNeeded } from '../src/lib/errors';
 import { toDateKey } from '../src/lib/format';
 import type * as AccountReal from '../src/api/account';
 import type * as CustomerReal from '../src/api/customer';
+import type * as OAuthReal from '../src/api/oauth';
 import type * as OwnerReal from '../src/api/owner';
-import type { Analytics, Expense, Feedback, Order, OrderItem, Product, Sale } from '../src/types';
-import { backend, emitAuth, nextId } from './fakeBackend';
+import type { AdminVerification, Analytics, Expense, Feedback, NearbyStore, Order, OrderItem, Product, Sale, VerificationState } from '../src/types';
+import { backend, emitAuth, nextId, type FakeVerification } from './fakeBackend';
 
 const NOW = () => new Date().toISOString();
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -42,6 +43,49 @@ function maybeLoseReply() {
 }
 const ownsStore = (storeId: string) => backend.stores.some((s) => s.id === storeId && s.owner_id === uid());
 const code = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+
+// ------------------------------------------------------- verification rules
+// The same rules as the verification functions in supabase/schema.sql.
+
+const DAY = 86400000;
+const effectiveStatus = (r: FakeVerification): FakeVerification['status'] =>
+  r.status === 'pending' && Date.parse(r.submitted_at) <= Date.now() - 30 * DAY ? 'expired' : r.status;
+const lastRequest = (storeId: string) =>
+  backend.verifications.filter((r) => r.store_id === storeId).sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))[0];
+const onDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+const emailOf = (ownerId: string) => backend.profiles.find((p) => p.id === ownerId)?.email ?? '';
+
+function verificationState(storeId: string): VerificationState {
+  const store = need(backend.stores.find((s) => s.id === storeId && s.owner_id === uid()), 'That business is not yours');
+  const last = lastRequest(storeId);
+  const canApply = !store.verified && (!last || Date.parse(last.submitted_at) <= Date.now() - 30 * DAY);
+  return {
+    verified: store.verified,
+    verified_at: store.verified_at,
+    can_apply: canApply,
+    next_try_at: last ? new Date(Date.parse(last.submitted_at) + 30 * DAY).toISOString() : null,
+    server_now: NOW(),
+    request: last
+      ? {
+          id: last.id,
+          status: effectiveStatus(last),
+          submitted_at: last.submitted_at,
+          decided_at: last.decided_at,
+          decision_note: last.decision_note,
+          submitted_email_sent: !!last.emailed_submitted_at,
+          files_removed: false,
+        }
+      : null,
+  };
+}
+
+const km = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+  const rad = Math.PI / 180;
+  const a =
+    Math.sin(((lat2 - lat1) * rad) / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(Math.min(1, a)));
+};
 
 // ---------------------------------------------------------------- supabase
 
@@ -235,6 +279,42 @@ export const accountApi: typeof AccountReal = guard({
       case 'delete_feedback':
         backend.feedback = backend.feedback.filter((x) => x.id !== args.id);
         return undefined as T;
+      case 'list_verifications':
+        return backend.verifications
+          .filter((r) => effectiveStatus(r) === 'pending' || (r.decided_at && Date.parse(r.decided_at) > Date.now() - 60 * DAY))
+          .map((r) => {
+            const st = need(backend.stores.find((x) => x.id === r.store_id), 'Store not found');
+            const ow = need(backend.profiles.find((p) => p.id === r.owner_id), 'Owner not found');
+            return {
+              ...r,
+              status: effectiveStatus(r),
+              expires_at: new Date(Date.parse(r.submitted_at) + 30 * DAY).toISOString(),
+              store_name: st.name,
+              store_kind: st.kind,
+              store_code: st.code,
+              store_location: st.location,
+              store_phone: st.phone,
+              lat: st.lat,
+              lng: st.lng,
+              owner_name: ow.full_name,
+              owner_email: ow.email,
+              owner_phone: ow.phone,
+            } as AdminVerification;
+          }) as T;
+      case 'decide_verification': {
+        const r = need(backend.verifications.find((x) => x.id === args.id), 'That item no longer exists.');
+        if (effectiveStatus(r) === 'expired') throw new AppError('This request is older than 30 days, so it counts as declined. The owner can apply again.');
+        if (r.status !== 'pending') throw new AppError('This request was already decided.');
+        r.status = args.decision === 'approve' ? 'approved' : 'rejected';
+        r.decided_at = NOW();
+        r.decision_note = String(args.note ?? '');
+        if (r.status === 'approved') {
+          const st = need(backend.stores.find((x) => x.id === r.store_id), 'Store not found');
+          st.verified = true;
+          st.verified_at = NOW();
+        }
+        return undefined as T;
+      }
       case 'change_code':
         if (String(args.new_code).length < 8) throw new AppError('The new passcode must be 8 to 64 characters.');
         backend.adminCode = String(args.new_code);
@@ -242,6 +322,28 @@ export const accountApi: typeof AccountReal = guard({
       default:
         throw new AppError('The admin request failed.');
     }
+  },
+  claimRole: async (role) => {
+    const acc = need(backend.accounts.find((a) => a.id === uid()), 'Sign in first');
+    const profile = need(backend.profiles.find((p) => p.id === acc.id), 'Sign in first');
+    if (profile.role === role) return true;
+    if (!acc.provider || backend.stores.some((s) => s.owner_id === acc.id)) return false;
+    profile.role = role;
+    return true;
+  },
+  adminVerificationFiles: async (c, id) => {
+    if (c !== backend.adminCode) throw new AppError('Wrong passcode.');
+    const r = need(backend.verifications.find((x) => x.id === id), 'That item no longer exists.');
+    const link = (path: string) => ({ path, url: `https://files.test/${path}` });
+    return { photos: r.photo_paths.map(link), docs: r.doc_paths.map(link) };
+  },
+  adminSendDecisionEmail: async (c, id, force = false) => {
+    if (c !== backend.adminCode) throw new AppError('Wrong passcode.');
+    const r = need(backend.verifications.find((x) => x.id === id), 'That item no longer exists.');
+    if (backend.emailsBroken) throw new AppError('The email service is not answering.');
+    if (r.emailed_decided_at && !force) return;
+    backend.emails.push({ kind: 'decided', to: emailOf(r.owner_id), id });
+    r.emailed_decided_at = NOW();
   },
   deleteMyAccount: async () => {
     const id = uid();
@@ -312,7 +414,19 @@ function analyticsFor(storeId: string, from: string | null, to: string | null): 
 export const ownerApi: typeof OwnerReal = guard({
   listMyStores: async (ownerId) => backend.stores.filter((s) => s.owner_id === ownerId),
   createStore: async (ownerId, input) => {
-    const s = { id: nextId('store'), owner_id: ownerId, code: code('S').slice(0, 8), logo_url: null, created_at: NOW(), ...input } as any;
+    const s = {
+      id: nextId('store'),
+      owner_id: ownerId,
+      code: code('S').slice(0, 8),
+      logo_url: null,
+      lat: null,
+      lng: null,
+      located_at: null,
+      verified: false,
+      verified_at: null,
+      created_at: NOW(),
+      ...input,
+    } as any;
     backend.stores.push(s);
     return s;
   },
@@ -324,6 +438,47 @@ export const ownerApi: typeof OwnerReal = guard({
   deleteStore: async (store) => {
     backend.stores = backend.stores.filter((s) => s.id !== store.id);
     backend.products = backend.products.filter((p) => p.store_id !== store.id);
+  },
+  getVerification: async (storeId) => verificationState(storeId),
+  requestVerification: async (input) => {
+    const store = need(backend.stores.find((s) => s.id === input.storeId && s.owner_id === uid()), 'That business is not yours');
+    if (store.verified) throw new AppError('This business is already verified');
+    const last = lastRequest(store.id);
+    if (last && Date.parse(last.submitted_at) > Date.now() - 30 * DAY) {
+      throw new AppError(
+        effectiveStatus(last) === 'pending'
+          ? `Your request is still being considered. If you hear nothing, you can ask again on ${onDay(new Date(Date.parse(last.submitted_at) + 30 * DAY).toISOString())}.`
+          : `You asked recently. You can ask again on ${onDay(new Date(Date.parse(last.submitted_at) + 30 * DAY).toISOString())}.`,
+      );
+    }
+    if (input.photos.length < 2) throw new AppError('Add at least 2 clear photos of your business');
+    if (input.docs.length < 1) throw new AppError('Add a photo of your business document or your ID');
+    const r: FakeVerification = {
+      id: nextId('ver'),
+      store_id: store.id,
+      owner_id: uid(),
+      status: 'pending',
+      doc_type: input.docType,
+      note: input.note,
+      photo_paths: input.photos,
+      doc_paths: input.docs,
+      submitted_at: NOW(),
+      decided_at: null,
+      decision_note: '',
+      emailed_submitted_at: null,
+      emailed_decided_at: null,
+    };
+    backend.verifications.push(r);
+    return { id: r.id, submitted_at: r.submitted_at, next_try_at: new Date(Date.parse(r.submitted_at) + 30 * DAY).toISOString() };
+  },
+  emailVerificationSubmitted: async (id) => {
+    const r = need(backend.verifications.find((x) => x.id === id), 'Request not found');
+    if (backend.emailsBroken) return false;
+    if (!r.emailed_submitted_at) {
+      backend.emails.push({ kind: 'submitted', to: emailOf(r.owner_id), id });
+      r.emailed_submitted_at = NOW();
+    }
+    return true;
   },
   listProducts: async (storeId) => backend.products.filter((p) => p.store_id === storeId).map((p) => ({ ...p })),
   saveProduct: async (storeId, input, id) => {
@@ -483,6 +638,29 @@ export const customerApi: typeof CustomerReal = guard({
       .filter((s) => !c || [s.name, s.location, s.description, s.code].some((v) => v.toLowerCase().includes(c)))
       .map((s) => ({ ...s, products: [{ count: backend.products.filter((p) => p.store_id === s.id && p.active).length }] }));
   },
+  searchNearby: async (q, lat, lng, radiusKm) => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const out: NearbyStore[] = [];
+    for (const s of backend.stores) {
+      if (s.lat == null || s.lng == null) continue;
+      const d = km(lat, lng, s.lat, s.lng);
+      if (d > radiusKm) continue;
+      const items = backend.products.filter((p) => p.store_id === s.id && p.active);
+      const hit = (w: string) =>
+        [s.name, s.location, s.description].some((v) => v.toLowerCase().includes(w)) ||
+        s.code.toLowerCase() === w ||
+        (s.kind !== 'other' && w.includes(s.kind)) ||
+        items.some((p) => p.name.toLowerCase().includes(w) || p.category.toLowerCase().includes(w));
+      if (!words.every(hit)) continue;
+      const matches = items
+        .filter((p) => words.some((w) => p.name.toLowerCase().includes(w) || p.category.toLowerCase().includes(w)))
+        .map((p) => p.name)
+        .sort()
+        .slice(0, 3);
+      out.push({ ...s, distance_km: Math.round(d * 100) / 100, item_count: items.length, matches });
+    }
+    return out.sort((a, b) => a.distance_km - b.distance_km || a.name.localeCompare(b.name));
+  },
   searchProducts: async (q) => {
     const c = q.trim().toLowerCase();
     return backend.products
@@ -560,3 +738,36 @@ export const customerApi: typeof CustomerReal = guard({
     o.status = 'cancelled';
   },
 });
+
+// ------------------------------------------------------------------ oauth
+
+export const oauthApi: typeof OAuthReal = {
+  PROVIDER_LABEL: { tribridge: 'TriBridge', google: 'Google' },
+  getEnabledProviders: async () => ({ tribridge: true, google: backend.social.google }),
+  signInWithProvider: async (provider) => {
+    if (backend.offline) throw netError();
+    if (backend.social.error) throw new AppError(backend.social.error);
+    const person = backend.social.people[provider];
+    if (!person) return false; // the person closed the sign-in page
+    let acc = backend.accounts.find((a) => a.email === person.email);
+    if (!acc) {
+      // like the database trigger: a brand-new person starts as a customer
+      const id = nextId('social');
+      acc = { id, email: person.email, password: '', provider };
+      backend.accounts.push(acc);
+      backend.profiles.push({
+        id,
+        role: 'customer',
+        full_name: person.name,
+        phone: '',
+        email: person.email,
+        date_format: 'DD/MM/YYYY',
+        consent_at: null,
+        consent_contact: false,
+      });
+    }
+    backend.session = { user: { id: acc.id, email: acc.email } };
+    emitAuth('SIGNED_IN');
+    return true;
+  },
+};

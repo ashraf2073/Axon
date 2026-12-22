@@ -13,6 +13,7 @@ import { OrderDoneScreen } from '../screens/customer/OrderDone';
 import { ProductDetailScreen } from '../screens/customer/ProductDetail';
 import { StorefrontScreen } from '../screens/customer/Storefront';
 import { BusinessesScreen } from '../screens/owner/Businesses';
+import { VerificationScreen } from '../screens/owner/Verification';
 import { MoreScreen } from '../screens/owner/More';
 import { OutboxScreen } from '../screens/owner/Outbox';
 import { OwnerTabs } from '../screens/owner/OwnerTabs';
@@ -131,6 +132,7 @@ export function RootNavigator() {
           <Stack.Screen name="ProductForm" component={ProductFormScreen} />
           <Stack.Screen name="StoreForm" component={StoreFormScreen} />
           <Stack.Screen name="Businesses" component={BusinessesScreen} />
+          <Stack.Screen name="Verification" component={VerificationScreen} />
           <Stack.Screen name="More" component={MoreScreen} />
           <Stack.Screen name="Outbox" component={OutboxScreen} />
           {accountScreens()}

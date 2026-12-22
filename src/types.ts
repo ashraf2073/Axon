@@ -32,7 +32,70 @@ export interface Store {
   currency: Currency;
   payment_info: string;
   logo_url: string | null;
+  /** where the business is, set by the owner's phone (null until they allow location) */
+  lat: number | null;
+  lng: number | null;
+  located_at: string | null;
+  /** the free verified tick, given by the AXON team */
+  verified: boolean;
+  verified_at: string | null;
   created_at: string;
+}
+
+/** A business found by "near me", with how far it is and which of its items matched the search. */
+export interface NearbyStore extends Store {
+  distance_km: number;
+  item_count: number;
+  matches: string[];
+}
+
+export type VerificationStatus = 'pending' | 'approved' | 'rejected' | 'expired';
+export type VerificationDocType = 'business_certificate' | 'business_permit' | 'national_id' | 'passport' | 'other_proof';
+
+/** Where a business stands with the verified tick, as reported by the server. */
+export interface VerificationState {
+  verified: boolean;
+  verified_at: string | null;
+  can_apply: boolean;
+  next_try_at: string | null;
+  /** the server's clock, so the days left do not depend on the phone's clock */
+  server_now: string;
+  request: {
+    id: string;
+    status: VerificationStatus;
+    submitted_at: string;
+    decided_at: string | null;
+    decision_note: string;
+    submitted_email_sent: boolean;
+    files_removed: boolean;
+  } | null;
+}
+
+/** One request as the admin sees it. */
+export interface AdminVerification {
+  id: string;
+  status: VerificationStatus;
+  doc_type: VerificationDocType;
+  note: string;
+  photo_paths: string[];
+  doc_paths: string[];
+  submitted_at: string;
+  decided_at: string | null;
+  decision_note: string;
+  emailed_submitted_at: string | null;
+  emailed_decided_at: string | null;
+  expires_at: string;
+  store_id: string;
+  store_name: string;
+  store_kind: StoreKind;
+  store_code: string;
+  store_location: string;
+  store_phone: string;
+  lat: number | null;
+  lng: number | null;
+  owner_name: string;
+  owner_email: string;
+  owner_phone: string;
 }
 
 export interface Product {

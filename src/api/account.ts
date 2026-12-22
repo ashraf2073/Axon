@@ -1,4 +1,4 @@
-import { IMAGE_BUCKET } from '../config';
+import { IMAGE_BUCKET, VERIFY_BUCKET } from '../config';
 import {
   AppError,
   EmailNotConfirmed,
@@ -8,6 +8,7 @@ import {
   isEmailNotConfirmed,
   isReauthNeeded,
 } from '../lib/errors';
+import { callVerifyFunction } from '../lib/edge';
 import { supabase } from '../lib/supabase';
 import type { Feedback, FeedbackPriority, FeedbackType, Profile, Role } from '../types';
 
@@ -166,7 +167,12 @@ export type AdminAction =
   | 'list_feedback'
   | 'set_status'
   | 'delete_feedback'
-  | 'change_code';
+  | 'change_code'
+  | 'list_verifications'
+  | 'decide_verification';
+
+/** Actions that live in axon_admin_verify rather than axon_admin. */
+const VERIFY_ACTIONS: AdminAction[] = ['list_verifications', 'decide_verification'];
 
 const ADMIN_ERRORS: Record<string, string> = {
   bad_code: 'Wrong passcode.',
@@ -174,6 +180,8 @@ const ADMIN_ERRORS: Record<string, string> = {
   weak_code: 'The new passcode must be 8 to 64 characters.',
   not_found: 'That item no longer exists.',
   bad_request: 'The request was not valid.',
+  expired: 'This request is older than 30 days, so it counts as declined. The owner can apply again.',
+  already_decided: 'This request was already decided.',
   unknown_action: 'The app and the database are out of sync. Run supabase/schema.sql again.',
 };
 
@@ -183,12 +191,41 @@ export async function adminCall<T = unknown>(
   action: AdminAction,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  const res = await supabase.rpc('axon_admin', { p_code: code, p_action: action, p_args: args });
+  const res = await supabase.rpc(VERIFY_ACTIONS.includes(action) ? 'axon_admin_verify' : 'axon_admin', {
+    p_code: code,
+    p_action: action,
+    p_args: args,
+  });
   const out = check(res) as { ok: boolean; error?: string; data?: T } | null;
   if (!out || !out.ok) {
     throw new AppError(ADMIN_ERRORS[out?.error ?? ''] ?? 'The admin request failed.');
   }
   return out.data as T;
+}
+
+/** Short-lived links to the photos and papers of one request (the files are private). */
+export async function adminVerificationFiles(
+  code: string,
+  id: string,
+): Promise<{ photos: { path: string; url: string }[]; docs: { path: string; url: string }[] }> {
+  return callVerifyFunction({ action: 'files', code, id });
+}
+
+/** Emails the owner the decision. `force` sends it again after an earlier try failed. */
+export async function adminSendDecisionEmail(code: string, id: string, force = false): Promise<void> {
+  await callVerifyFunction({ action: 'decided', code, id, force });
+}
+
+// ---- sign in with TriBridge or Google ------------------------------------------------------
+
+/**
+ * A person who just arrived through TriBridge or Google has no role yet. Picks "owner" or "customer"
+ * for them, only while the account is brand new. Returns false when the server says no.
+ */
+export async function claimRole(role: Role): Promise<boolean> {
+  const res = await supabase.rpc('axon_claim_role', { p_role: role });
+  const out = check(res) as { ok: boolean } | null;
+  return !!out?.ok;
 }
 
 // ---- delete account ---------------------------------------------------
@@ -202,6 +239,16 @@ export async function deleteMyAccount(storeIds: string[]): Promise<void> {
       if (files.length) await supabase.storage.from(IMAGE_BUCKET).remove(files);
     } catch {
       // continue: an orphaned picture is harmless
+    }
+    try {
+      const uid = (await supabase.auth.getSession()).data.session?.user.id;
+      if (uid) {
+        const listed = await supabase.storage.from(VERIFY_BUCKET).list(`${uid}/${id}`, { limit: 100 });
+        const files = (listed.data ?? []).map((f) => `${uid}/${id}/${f.name}`);
+        if (files.length) await supabase.storage.from(VERIFY_BUCKET).remove(files);
+      }
+    } catch {
+      // continue: private files are removed by the team after a decision anyway
     }
   }
   const res = await supabase.rpc('axon_delete_account');

@@ -14,6 +14,37 @@ interface Account {
   id: string;
   email: string;
   password: string;
+  /** set when the account was created by signing in with TriBridge or Google */
+  provider?: 'tribridge' | 'google';
+}
+
+export interface FakeVerification {
+  id: string;
+  store_id: string;
+  owner_id: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  doc_type: string;
+  note: string;
+  photo_paths: string[];
+  doc_paths: string[];
+  submitted_at: string;
+  decided_at: string | null;
+  decision_note: string;
+  emailed_submitted_at: string | null;
+  emailed_decided_at: string | null;
+}
+
+export interface FakeEmail {
+  kind: 'submitted' | 'decided';
+  to: string;
+  id: string;
+}
+
+export interface FakeFix {
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  label: string;
 }
 
 export const backend = {
@@ -28,6 +59,19 @@ export const backend = {
   orders: [] as Order[],
   wishlist: [] as { user: string; product: string }[],
   feedback: [] as (Feedback & { user_id: string })[],
+  verifications: [] as FakeVerification[],
+  /** emails the pretend email function "sent" */
+  emails: [] as FakeEmail[],
+  /** the email function is down: requests still save, emails do not go out */
+  emailsBroken: false,
+  /** the phone's location: what it allows, and where it is */
+  location: { access: 'ask' as 'granted' | 'ask' | 'blocked', fix: null as FakeFix | null, settingsOpened: 0 },
+  /** sign in with TriBridge or Google: who would sign in, and whether Google is switched on */
+  social: {
+    google: true,
+    people: { tribridge: null, google: null } as Record<'tribridge' | 'google', { email: string; name: string } | null>,
+    error: '' as string,
+  },
   adminCode: 'axon2026',
   seq: 0,
   /** codes the pretend email service "sent", by email address */
@@ -75,6 +119,11 @@ export function resetBackend() {
   backend.orders = [];
   backend.wishlist = [];
   backend.feedback = [];
+  backend.verifications = [];
+  backend.emails = [];
+  backend.emailsBroken = false;
+  backend.location = { access: 'ask', fix: null, settingsOpened: 0 };
+  backend.social = { google: true, people: { tribridge: null, google: null }, error: '' };
   backend.adminCode = 'axon2026';
   backend.seq = 0;
   backend.resetCodes = {};
@@ -128,6 +177,11 @@ export function addStore(ownerId: string, over: Partial<Store> = {}): Store {
     currency: 'KES',
     payment_info: 'M-Pesa Till 123456',
     logo_url: null,
+    lat: null,
+    lng: null,
+    located_at: null,
+    verified: false,
+    verified_at: null,
     created_at: NOW(),
     ...over,
   };

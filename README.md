@@ -21,7 +21,7 @@ Stack: Expo SDK 58 (React Native 0.88, TypeScript) and Supabase (Postgres, Auth,
    inside the app after the first run (Admin, then Change passcode). A project that still has the old sample passcode
    is moved to the new one when you run the file again; a passcode you changed in the app is never replaced.
    Pasting from a phone: the SQL Editor takes at most 20,000 characters per paste and `schema.sql` is longer. Use the
-   small files in `supabase/parts` instead (`part-1-of-6.sql` to `part-6-of-6.sql`): paste and Run each one, in order,
+   small files in `supabase/parts` instead (`part-1-of-8.sql` to `part-8-of-8.sql`): paste and Run each one, in order,
    in a new query. Together they are exactly `schema.sql`. After changing `schema.sql`, run `node scripts/split-schema.mjs`.
 3. In Supabase, open SQL Editor, New query, paste the whole file, press Run. It is safe to run again after updates.
 4. Authentication, Providers, Email: "Confirm email" can be on or off. The app works either way. When it is on, a new
@@ -172,10 +172,35 @@ use route A with `--profile production` (an app bundle) and let EAS manage the s
 npm run check
 ```
 
-runs the type-check, 65 app tests (every screen flow against an in-memory backend, including offline) and 20 contract tests. The
+runs the type-check, the app tests (every screen flow against an in-memory backend, including offline) and the contract tests. The
 contract tests run the app's real API code against the real `supabase/schema.sql` inside a local Postgres
 (PGlite), as signed-in people with row-level security on, so a mismatch between the app and the database is caught
 before you build.
+
+## 7. Version 2: shops near me, the verified tick, TriBridge and Google
+
+**Update an existing project:** in the Supabase SQL Editor run `supabase/parts/part-6-of-8.sql`, `part-7-of-8.sql` and
+`part-8-of-8.sql`, in that order (parts 1 to 5 did not change). A new project runs all 8.
+
+* **Shops near me.** Owners pin their business with the phone's location when they create it (nothing typed). A
+  customer opens "Near me", allows location once, and sees every matching shop nearest first. The search words match a
+  shop's name, place and item names, so "water" or "supermarket" works. The customer's position is used for that one
+  search and is never saved. The pin is stored as `lat`/`lng` on `axon_stores`.
+* **Shop profile picture.** Optional, set in the business form. Without one, the shop shows its initials in a
+  coloured circle. Customers are never asked for a picture.
+* **Free verified tick.** An owner (or the dashboard prompt) sends 2 to 5 photos of the business and one proof. The
+  request goes to Admin, Verification requests. Approve or Decline there; the tick appears on the business by itself.
+  No answer in 30 days counts as declined, and a new request is refused until 30 days after the last one. The files
+  live in the private bucket `axon-verification` and are deleted after a decision. Owners can never set the tick
+  themselves: the column cannot be written by the app.
+* **Emails for the tick** (received, approved, declined) are sent by the Edge Function `supabase/functions/axon-verify`
+  through Brevo. Add the repository secrets `BREVO_API_KEY` (Brevo, SMTP and API, API keys; not the SMTP key) and
+  optionally `MAIL_FROM_EMAIL`, then run Actions, "Deploy verify function". If the function is not deployed, requests
+  and decisions still work and the app offers "Send the email again".
+* **Sign in with TriBridge** is a custom OpenID Connect provider named `tribridge` pointed at your TriBridge ID
+  project, and **Continue with Google** is Supabase's built-in Google provider (free). Both need the redirect
+  address `axon://auth-callback` added under Authentication, URL Configuration, Redirect URLs. The Google button only
+  appears once Google is switched on. Put your own logo in `assets/tribridge-logo.png` (same name) before the next build.
 
 ## Known limits
 

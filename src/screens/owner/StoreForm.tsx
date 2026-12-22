@@ -1,15 +1,16 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, Share, View } from 'react-native';
 import { createStore, deleteStore, updateStore, type StoreInput } from '../../api/owner';
 import { STORE_KINDS } from '../../lib/content';
 import { friendly } from '../../lib/errors';
 import { CURRENCIES } from '../../lib/format';
 import { deleteImageByUrl, pickImage, uploadImage } from '../../lib/images';
+import { locationAccess, openLocationSettings, requestLocation, type LocationAccess } from '../../lib/location';
 import { toast } from '../../lib/toast';
 import type { RootParams } from '../../nav/types';
 import { useSession } from '../../state/session';
-import { colors, radius } from '../../theme';
+import { colors } from '../../theme';
 import type { Currency, StoreKind } from '../../types';
 import { Button } from '../../ui/Button';
 import { Chip, ChipWrap } from '../../ui/Chips';
@@ -17,7 +18,7 @@ import { MenuRow, Notice } from '../../ui/Fields';
 import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { Card } from '../../ui/Layout';
-import { ProductImage } from '../../ui/Product';
+import { ShopAvatar } from '../../ui/ShopAvatar';
 import { Header, Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
 import { Text } from '../../ui/Text';
@@ -50,6 +51,39 @@ export function StoreFormScreen({ navigation, route }: Props) {
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // where the business is, found by the phone (the owner does not type coordinates)
+  const [pos, setPos] = useState<{ lat: number; lng: number; accuracy: number | null } | null>(
+    existing && existing.lat != null && existing.lng != null ? { lat: existing.lat, lng: existing.lng, accuracy: null } : null,
+  );
+  const [pinnedNow, setPinnedNow] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locError, setLocError] = useState<string | null>(null);
+  const [locAccess, setLocAccess] = useState<LocationAccess>('ask');
+  const asked = useRef(false);
+
+  const detect = useCallback(async () => {
+    setLocating(true);
+    setLocError(null);
+    try {
+      const fix = await requestLocation();
+      setPos({ lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy });
+      setPinnedNow(true);
+      setLocation((cur) => (cur.trim() ? cur : fix.label.slice(0, 80)));
+    } catch (e) {
+      setLocError(friendly(e));
+      setLocAccess(await locationAccess());
+    } finally {
+      setLocating(false);
+    }
+  }, []);
+
+  // A new business finds its own place as soon as the form opens: the phone asks once for permission.
+  useEffect(() => {
+    if (existing || asked.current) return;
+    asked.current = true;
+    void detect();
+  }, [existing, detect]);
 
   const [delOpen, setDelOpen] = useState(false);
   const [delText, setDelText] = useState('');
@@ -105,6 +139,11 @@ export function StoreFormScreen({ navigation, route }: Props) {
       currency,
       payment_info: payment.trim(),
     };
+    if (pos && (pinnedNow || !existing)) {
+      input.lat = pos.lat;
+      input.lng = pos.lng;
+      input.located_at = new Date().toISOString();
+    }
     let uploaded: string | null = null;
     try {
       if (existing) {
@@ -126,7 +165,7 @@ export function StoreFormScreen({ navigation, route }: Props) {
             uploaded = await uploadImage(saved.id, logoUri);
             saved = await updateStore(saved.id, { logo_url: uploaded });
           } catch (e) {
-            toast.error(`Business created, but the logo could not be saved. ${friendly(e)}`);
+            toast.error(`Business created, but the profile picture could not be saved. ${friendly(e)}`);
           }
         }
         upsertStore(saved);
@@ -195,28 +234,21 @@ export function StoreFormScreen({ navigation, route }: Props) {
       <Pressable
         onPress={() => setPicker(true)}
         accessibilityRole="button"
-        accessibilityLabel="Add or change the logo"
-        style={{
-          alignSelf: 'center',
-          width: 110,
-          height: 110,
-          borderRadius: radius.xl,
-          overflow: 'hidden',
-          borderWidth: 1,
-          borderColor: colors.border2,
-          marginBottom: 6,
-        }}
+        accessibilityLabel="Add or change the shop profile picture"
+        style={{ alignSelf: 'center', width: 112, height: 112, marginBottom: 8 }}
       >
-        <ProductImage uri={shownLogo} style={{ width: '100%', height: '100%' }} />
+        <ShopAvatar uri={shownLogo} name={name.trim() || 'Your shop'} size={112} />
         <View
           style={{
             position: 'absolute',
-            right: 6,
-            bottom: 6,
-            width: 30,
-            height: 30,
-            borderRadius: 15,
+            right: 2,
+            bottom: 2,
+            width: 32,
+            height: 32,
+            borderRadius: 16,
             backgroundColor: colors.pink,
+            borderWidth: 2,
+            borderColor: colors.bg,
             alignItems: 'center',
             justifyContent: 'center',
           }}
@@ -224,8 +256,11 @@ export function StoreFormScreen({ navigation, route }: Props) {
           <Icon name="camera" size={15} color={colors.white} />
         </View>
       </Pressable>
+      <Text v="label" center>
+        Shop profile picture (optional)
+      </Text>
       <Text v="small" center style={{ marginBottom: 16 }}>
-        Business logo or picture (optional)
+        You can skip this. A clear photo of your shop front or your logo helps customers spot you in search.
       </Text>
 
       <Input
@@ -257,6 +292,38 @@ export function StoreFormScreen({ navigation, route }: Props) {
         placeholder="What you sell and what makes you special"
       />
       <Input label="Location (optional)" icon="map-pin" value={location} onChangeText={setLocation} maxLength={80} placeholder="Town or area" />
+      <Card style={{ marginBottom: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Icon name="map-pin" size={16} color={pos ? colors.green : colors.amber} />
+          <Text v="label" color={pos ? colors.green : colors.amber}>
+            {locating ? 'Finding where you are...' : pos ? 'Business pinned on the map' : 'Not pinned on the map yet'}
+          </Text>
+        </View>
+        <Text v="small" style={{ marginTop: 6, marginBottom: 10 }}>
+          {pos
+            ? 'Customers near you will find this business, nearest first.'
+            : 'Allow location and AXON pins this business for you, so nearby customers can find it. Do it while you are at the business.'}
+        </Text>
+        {locError ? (
+          <Text v="small" color={colors.amber} style={{ marginBottom: 10 }}>
+            {locError}
+          </Text>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          <Button
+            title={pos ? 'Pin my current spot again' : 'Use my current location'}
+            icon="crosshair"
+            size="sm"
+            variant="outline"
+            full={false}
+            onPress={() => void detect()}
+            loading={locating}
+          />
+          {locError && locAccess === 'blocked' ? (
+            <Button title="Open phone settings" size="sm" variant="ghost" full={false} onPress={openLocationSettings} />
+          ) : null}
+        </View>
+      </Card>
       <Input
         label="Business phone (optional)"
         icon="phone"
@@ -326,7 +393,7 @@ export function StoreFormScreen({ navigation, route }: Props) {
         </>
       ) : null}
 
-      <Sheet visible={picker} onClose={() => setPicker(false)} title="Logo or picture">
+      <Sheet visible={picker} onClose={() => setPicker(false)} title="Shop profile picture">
         <MenuRow icon="camera" label="Take a photo" onPress={() => void choose('camera')} color={colors.pink} />
         <MenuRow icon="image" label="Choose from gallery" onPress={() => void choose('library')} />
         {shownLogo ? (

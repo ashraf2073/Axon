@@ -12,6 +12,7 @@ type Props = NativeStackScreenProps<RootParams, 'More'>;
 
 export function MoreScreen({ navigation }: Props) {
   const count = useSession((s) => s.stores.length);
+  const activeId = useSession((s) => s.activeStoreId);
   const uid = useSession((s) => s.profile?.id);
   const saved = useOutbox((s) => s.items.filter((i) => i.ownerId === uid).length);
   return (
@@ -23,6 +24,13 @@ export function MoreScreen({ navigation }: Props) {
         sub={`${count} ${count === 1 ? 'business' : 'businesses'}. Add, edit or switch.`}
         onPress={() => navigation.navigate('Businesses')}
         color={colors.pink}
+      />
+      <MenuRow
+        icon="check-circle"
+        label="Verified tick"
+        sub="Free. Photos and one proof, and the Axon group takes a look."
+        onPress={() => activeId && navigation.navigate('Verification', { storeId: activeId })}
+        color={colors.blueLight}
       />
       <MenuRow
         icon="upload-cloud"

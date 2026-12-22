@@ -1,7 +1,7 @@
 import { decode } from 'base64-arraybuffer';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { IMAGE_BUCKET } from '../config';
+import { IMAGE_BUCKET, VERIFY_BUCKET } from '../config';
 import { AppError, friendly } from './errors';
 import { supabase } from './supabase';
 
@@ -58,5 +58,51 @@ export async function deleteImageByUrl(url: string | null | undefined): Promise<
     await supabase.storage.from(IMAGE_BUCKET).remove([path]);
   } catch {
     // an orphaned picture is harmless
+  }
+}
+
+/**
+ * Opens the camera or the gallery for a verification photo. No square crop here: a shop front or an
+ * ID card must stay whole and readable. Returns a local file path, or null if cancelled.
+ */
+export async function pickPhoto(source: 'library' | 'camera'): Promise<string | null> {
+  if (source === 'camera') {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) throw new AppError('Allow camera access in your phone settings to take a picture.');
+  }
+  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: false, quality: 0.9 };
+  const res =
+    source === 'camera'
+      ? await ImagePicker.launchCameraAsync(options)
+      : await ImagePicker.launchImageLibraryAsync(options);
+  if (res.canceled || !res.assets[0]) return null;
+  return res.assets[0].uri;
+}
+
+/**
+ * Shrinks the photo (max 1600 px, still readable) and uploads it to the private verification bucket,
+ * in the folder <owner id>/<business id>/. Returns the file path to send with the request.
+ */
+export async function uploadVerificationPhoto(ownerId: string, storeId: string, uri: string): Promise<string> {
+  const context = ImageManipulator.manipulate(uri, { maxWidth: 1600, maxHeight: 1600 });
+  const rendered = await context.renderAsync();
+  const out = await rendered.saveAsync({ compress: 0.75, format: SaveFormat.JPEG, base64: true });
+  if (!out.base64) throw new AppError('Could not prepare the picture. Try another one.');
+  const name = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const path = `${ownerId}/${storeId}/${name}`;
+  const { error } = await supabase.storage
+    .from(VERIFY_BUCKET)
+    .upload(path, decode(out.base64), { contentType: 'image/jpeg' });
+  if (error) throw new AppError(friendly(error));
+  return path;
+}
+
+/** Best-effort removal of files that were uploaded but never sent. Never throws. */
+export async function removeVerificationFiles(paths: string[]): Promise<void> {
+  if (!paths.length) return;
+  try {
+    await supabase.storage.from(VERIFY_BUCKET).remove(paths);
+  } catch {
+    // an orphaned file is harmless
   }
 }

@@ -10,7 +10,7 @@ import { toast } from '../../lib/toast';
 import { useData } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
 import { colors, radius } from '../../theme';
-import type { Feedback, FeedbackStatus } from '../../types';
+import type { AdminVerification, Feedback, FeedbackStatus } from '../../types';
 import { feedbackStatusColor } from '../../ui/Advice';
 import { Button } from '../../ui/Button';
 import { Badge, Chip, ChipRow } from '../../ui/Chips';
@@ -21,6 +21,7 @@ import { Header, Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
+import { AdminVerifications } from './AdminVerifications';
 
 type Props = NativeStackScreenProps<RootParams, 'AdminPanel'>;
 
@@ -46,11 +47,17 @@ export function AdminPanelScreen({ navigation, route }: Props) {
   const [pwBusy, setPwBusy] = useState(false);
 
   const { data, loading, refreshing, error, reload, refresh } = useData(async () => {
-    const [stats, list] = await Promise.all([
+    let verifyProblem: string | null = null;
+    const [stats, list, verifications] = await Promise.all([
       adminCall<Stats>(code, 'stats'),
       adminCall<Feedback[]>(code, 'list_feedback'),
+      // the panel still opens if the verification part of the database has not been set up yet
+      adminCall<AdminVerification[]>(code, 'list_verifications').catch((e) => {
+        verifyProblem = friendly(e);
+        return null;
+      }),
     ]);
-    return { stats, list };
+    return { stats, list, verifications, verifyProblem };
   }, [code]);
 
   const setStatus = async (id: string, status: FeedbackStatus) => {
@@ -136,7 +143,7 @@ export function AdminPanelScreen({ navigation, route }: Props) {
     <Screen onRefresh={refresh} refreshing={refreshing}>
       <Header
         title="Admin"
-        subtitle="Suggestions and feedback"
+        subtitle="Verification and feedback"
         right={
           <Pressable onPress={() => navigation.goBack()} hitSlop={8} accessibilityRole="button">
             <Text v="small" color={colors.blueLight}>
@@ -160,6 +167,13 @@ export function AdminPanelScreen({ navigation, route }: Props) {
             <StatTile w={tile} label="Orders" value={stats?.orders ?? 0} color={colors.purple} />
             <StatTile w={tile} label="Messages" value={totalFeedback} color={colors.text} />
           </View>
+
+          <AdminVerifications
+            code={code}
+            items={data?.verifications ?? null}
+            problem={data?.verifyProblem ?? null}
+            onChanged={reload}
+          />
 
           <SectionTitle title="Messages" action="Export" onAction={exportText} />
           <ChipRow>

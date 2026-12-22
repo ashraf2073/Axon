@@ -15,10 +15,11 @@ import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { Card, Row } from '../../ui/Layout';
 import { ProductGrid } from '../../ui/ProductGrid';
-import { ProductImage } from '../../ui/Product';
+import { ShopAvatar } from '../../ui/ShopAvatar';
 import { Header, Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
+import { VerifiedTick } from '../../ui/Verified';
 
 type Props = NativeStackScreenProps<RootParams, 'Storefront'>;
 
@@ -70,11 +71,23 @@ export function StorefrontScreen({ navigation, route }: Props) {
         <>
           <Card style={{ marginBottom: 14 }}>
             <Row gap={14} align="flex-start">
-              <ProductImage uri={s.logo_url} style={{ width: 72, height: 72, borderRadius: 16 }} />
+              <ShopAvatar uri={s.logo_url} name={s.name} size={72} />
               <View style={{ flex: 1 }}>
-                <Text v="h2" numberOfLines={2}>
-                  {s.name}
-                </Text>
+                <Row gap={8} align="flex-start">
+                  <Text v="h2" numberOfLines={2} style={{ flexShrink: 1 }}>
+                    {s.name}
+                  </Text>
+                  {s.verified ? (
+                    <View style={{ marginTop: 5 }}>
+                      <VerifiedTick size={20} />
+                    </View>
+                  ) : null}
+                </Row>
+                {s.verified ? (
+                  <Text v="tiny" color={colors.blueLight}>
+                    Verified by AXON
+                  </Text>
+                ) : null}
                 {s.location ? (
                   <Row gap={6}>
                     <Icon name="map-pin" size={13} color={colors.muted} />
