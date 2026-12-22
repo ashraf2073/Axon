@@ -216,10 +216,10 @@ export async function adminSendDecisionEmail(code: string, id: string, force = f
   await callVerifyFunction({ action: 'decided', code, id, force });
 }
 
-// ---- sign in with TriBridge or Google ------------------------------------------------------
+// ---- sign in with TriBridge ------------------------------------------------------------
 
 /**
- * A person who just arrived through TriBridge or Google has no role yet. Picks "owner" or "customer"
+ * A person who just arrived through TriBridge has no role yet. Picks "owner" or "customer"
  * for them, only while the account is brand new. Returns false when the server says no.
  */
 export async function claimRole(role: Role): Promise<boolean> {

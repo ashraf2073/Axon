@@ -82,4 +82,14 @@ describe('the verified tick emails', () => {
       expect(/\p{Extended_Pictographic}/u.test(m.html + m.text + m.subject)).toBe(false);
     }
   });
+
+  test('the tick emails remind people to check spam and mark the email as not spam', () => {
+    for (const kind of ['submitted', 'approved', 'rejected'] as const) {
+      const m = buildEmail(kind, ctx);
+      expect(m.html).toContain('Check your spam folder.');
+      expect(m.html).toContain('Not spam');
+      expect(m.text).toContain('Check your spam folder.');
+      expect(m.html).not.toMatch(/Patrick/);
+    }
+  });
 });

@@ -305,7 +305,7 @@ describe('the customer store', () => {
   test('orders are checked on the server', async () => {
     act(c1);
     const base = { storeId: farm.id, payMethod: 'cash' as const, name: 'Chris', phone: '0711000111', notes: '' };
-    await expect(customer.placeOrder({ ...base, items: [{ productId: cow.id, qty: 4 }] })).rejects.toThrow(/has only 3 head left/);
+    await expect(customer.placeOrder({ ...base, items: [{ productId: cow.id, qty: 4 }] })).rejects.toThrow(/does not have enough in stock/);
     await expect(customer.placeOrder({ ...base, items: [] })).rejects.toThrow(/cart is empty/);
     await expect(customer.placeOrder({ ...base, name: 'C', items: [{ productId: milk.id, qty: 1 }] })).rejects.toThrow(/Enter your name/);
     expect(await stockOf(milk.id)).toBe(50);

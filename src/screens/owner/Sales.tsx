@@ -474,7 +474,7 @@ function PickItemSheet({
         </Text>
       ) : (
         list.map((p) => {
-          const s = stockInfo(p);
+          const s = stockInfo(p, 'owner');
           return (
             <Pressable
               key={p.id}

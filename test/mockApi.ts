@@ -628,7 +628,7 @@ export const ownerApi: typeof OwnerReal = guard({
 
 const storeBrief = (storeId: string) => {
   const s = need(backend.stores.find((x) => x.id === storeId), 'Store not found');
-  return { id: s.id, name: s.name, currency: s.currency, phone: s.phone, payment_info: s.payment_info, logo_url: s.logo_url };
+  return { id: s.id, name: s.name, currency: s.currency, phone: s.phone, payment_info: s.payment_info, logo_url: s.logo_url, verified: s.verified };
 };
 
 export const customerApi: typeof CustomerReal = guard({
@@ -713,7 +713,7 @@ export const customerApi: typeof CustomerReal = guard({
     let total = 0;
     for (const line of input.items) {
       const p = need(backend.products.find((x) => x.id === line.productId && x.store_id === store.id && x.active), 'An item in your cart is no longer available');
-      if (p.track_stock && p.stock < line.qty) throw new AppError(`${p.name} has only ${p.stock} ${p.unit} left`);
+      if (p.track_stock && p.stock < line.qty) throw new AppError(`${p.name} does not have enough in stock. Please lower the amount.`);
       if (p.track_stock) p.stock -= line.qty;
       items.push({ id: nextId('oi'), order_id: order.id, product_id: p.id, name: p.name, unit: p.unit, image_url: p.image_url, price: p.price, qty: line.qty });
       total += round2(p.price * line.qty);
@@ -742,8 +742,7 @@ export const customerApi: typeof CustomerReal = guard({
 // ------------------------------------------------------------------ oauth
 
 export const oauthApi: typeof OAuthReal = {
-  PROVIDER_LABEL: { tribridge: 'TriBridge', google: 'Google' },
-  getEnabledProviders: async () => ({ tribridge: true, google: backend.social.google }),
+  PROVIDER_LABEL: { tribridge: 'TriBridge' },
   signInWithProvider: async (provider) => {
     if (backend.offline) throw netError();
     if (backend.social.error) throw new AppError(backend.social.error);

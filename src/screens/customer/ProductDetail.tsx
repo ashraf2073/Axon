@@ -14,6 +14,7 @@ import { Button } from '../../ui/Button';
 import { Badge } from '../../ui/Chips';
 import { Icon } from '../../ui/Icon';
 import { Card, Row } from '../../ui/Layout';
+import { VerifiedTick } from '../../ui/Verified';
 import { ProductImage, QtyStepper, stockInfo } from '../../ui/Product';
 import { ShopAvatar } from '../../ui/ShopAvatar';
 import { Header, Screen } from '../../ui/Screen';
@@ -131,9 +132,12 @@ export function ProductDetailScreen({ navigation, route }: Props) {
                   <ShopAvatar uri={store.logo_url} name={store.name} size={44} />
                   <View style={{ flex: 1 }}>
                     <Text v="tiny">Sold by</Text>
-                    <Text v="bodyMed" numberOfLines={1}>
-                      {store.name}
-                    </Text>
+                    <Row gap={6}>
+                      <Text v="bodyMed" numberOfLines={1} style={{ flexShrink: 1 }}>
+                        {store.name}
+                      </Text>
+                      {store.verified ? <VerifiedTick size={16} /> : null}
+                    </Row>
                   </View>
                   <Icon name="chevron-right" size={18} color={colors.muted} />
                 </Row>

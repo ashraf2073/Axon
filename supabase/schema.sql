@@ -538,7 +538,7 @@ begin
 
     if v_prod.track_stock then
       if v_prod.stock < v_qty then
-        raise exception '% has only % % left', v_prod.name, trim_scale(v_prod.stock)::text, v_prod.unit;
+        raise exception '% does not have enough in stock. Please lower the amount or remove it.', v_prod.name;
       end if;
       update public.axon_products set stock = stock - v_qty where id = v_prod.id;
     end if;
@@ -964,7 +964,7 @@ insert into public.axon_admin (id) values (true) on conflict (id) do nothing;
 
 -- =====================================================================
 -- Version 2 (December 2026): shops near me, the free verified badge, and
--- sign in with TriBridge or Google. Everything below is repeatable too.
+-- sign in with TriBridge. Everything below is repeatable too.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -1298,7 +1298,7 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- Sign in with TriBridge or Google. A new person who arrives this way has
+-- sign in with TriBridge. A new person who arrives this way has
 -- no role yet, so they start as a customer. Within 15 minutes of creating
 -- the account they may choose "owner" once, but only if they have not
 -- created a business or placed an order. Email accounts never use this.

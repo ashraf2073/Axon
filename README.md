@@ -176,7 +176,7 @@ contract tests run the app's real API code against the real `supabase/schema.sql
 (PGlite), as signed-in people with row-level security on, so a mismatch between the app and the database is caught
 before you build.
 
-## 7. Version 2: shops near me, the verified tick, TriBridge and Google
+## 7. Version 2: shops near me, the verified tick, TriBridge
 
 **Update an existing project:** in the Supabase SQL Editor run `supabase/parts/part-6-of-8.sql`, `part-7-of-8.sql` and
 `part-8-of-8.sql`, in that order (parts 1 to 5 did not change). A new project runs all 8.
@@ -198,9 +198,8 @@ before you build.
   function". The same function shows the admin a request's photos. If it is not deployed, requests and decisions still
   work, the admin sees "The verification helper is not switched on yet", and the app offers "Send the email again".
 * **Sign in with TriBridge** is a custom OpenID Connect provider named `tribridge` pointed at your TriBridge ID
-  project, and **Continue with Google** is Supabase's built-in Google provider (free). Both need the redirect
-  address `axon://auth-callback` added under Authentication, URL Configuration, Redirect URLs. The Google button only
-  appears once Google is switched on. Put your own logo in `assets/tribridge-logo.png` (same name) before the next build.
+  project. It needs the redirect address `axon://auth-callback` added under Authentication, URL Configuration,
+  Redirect URLs. The button shows the real TriBridge logo from `assets/tribridge-logo.png`. There is no Google sign-in.
 
 ## Known limits
 

@@ -19,17 +19,25 @@ export function ProductImage({ uri, style }: { uri: string | null | undefined; s
   );
 }
 
-export function stockInfo(p: Pick<Product, 'track_stock' | 'stock' | 'low_alert' | 'unit'>): {
+/**
+ * The stock label on an item. Customers only ever see "Available", "Low stock" or "Out of stock", never a
+ * number. The shop owner's screens ask for the owner version, which keeps the exact amounts.
+ */
+export function stockInfo(
+  p: Pick<Product, 'track_stock' | 'stock' | 'low_alert' | 'unit'>,
+  audience: 'customer' | 'owner' = 'customer',
+): {
   label: string;
   color: string;
   out: boolean;
 } {
+  const owner = audience === 'owner';
   if (!p.track_stock) return { label: 'Available', color: colors.blueLight, out: false };
-  if (p.stock <= 0) return { label: 'Sold out', color: colors.red, out: true };
+  if (p.stock <= 0) return { label: owner ? 'Sold out' : 'Out of stock', color: colors.red, out: true };
   if (p.low_alert > 0 && p.stock <= p.low_alert) {
-    return { label: `Low: ${fmtQty(p.stock)} ${p.unit}`, color: colors.amber, out: false };
+    return { label: owner ? `Low: ${fmtQty(p.stock)} ${p.unit}` : 'Low stock', color: colors.amber, out: false };
   }
-  return { label: `${fmtQty(p.stock)} ${p.unit} in stock`, color: colors.green, out: false };
+  return { label: owner ? `${fmtQty(p.stock)} ${p.unit} in stock` : 'Available', color: colors.green, out: false };
 }
 
 /** Item card on the store owner's Stock screen. */
@@ -46,7 +54,7 @@ export function OwnerProductCard({
   onPress: () => void;
   onSell: () => void;
 }) {
-  const s = stockInfo(p);
+  const s = stockInfo(p, 'owner');
   return (
     <Pressable
       onPress={onPress}

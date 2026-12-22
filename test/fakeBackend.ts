@@ -15,7 +15,7 @@ interface Account {
   email: string;
   password: string;
   /** set when the account was created by signing in with TriBridge or Google */
-  provider?: 'tribridge' | 'google';
+  provider?: 'tribridge';
 }
 
 export interface FakeVerification {
@@ -66,10 +66,9 @@ export const backend = {
   emailsBroken: false,
   /** the phone's location: what it allows, and where it is */
   location: { access: 'ask' as 'granted' | 'ask' | 'blocked', fix: null as FakeFix | null, settingsOpened: 0 },
-  /** sign in with TriBridge or Google: who would sign in, and whether Google is switched on */
+  /** sign in with TriBridge: who would sign in */
   social: {
-    google: true,
-    people: { tribridge: null, google: null } as Record<'tribridge' | 'google', { email: string; name: string } | null>,
+    people: { tribridge: null } as Record<'tribridge', { email: string; name: string } | null>,
     error: '' as string,
   },
   adminCode: 'test-passcode-1234',
@@ -123,7 +122,7 @@ export function resetBackend() {
   backend.emails = [];
   backend.emailsBroken = false;
   backend.location = { access: 'ask', fix: null, settingsOpened: 0 };
-  backend.social = { google: true, people: { tribridge: null, google: null }, error: '' };
+  backend.social = { people: { tribridge: null }, error: '' };
   backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
   backend.resetCodes = {};

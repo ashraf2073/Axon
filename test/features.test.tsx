@@ -271,7 +271,7 @@ test('the admin approves a request, the tick appears on the business, and the ow
   await screen.findByText(/Verification requests \(0 waiting\)/, {}, SLOW);
 });
 
-// ------------------------------------------- sign in with TriBridge and Google
+// ------------------------------------------- sign in with TriBridge
 
 async function toLogin(side: 'Log in as business' | 'Log in as customer') {
   await giveConsent();
@@ -279,19 +279,11 @@ async function toLogin(side: 'Log in as business' | 'Log in as customer') {
   await fireEvent.press(await screen.findByLabelText(side, {}, SLOW));
 }
 
-test('the login screen offers "Sign in with TriBridge" with its logo first, and Google only when it is switched on', async () => {
+test('the login screen offers "Sign in with TriBridge" with its logo first, and no Google button', async () => {
   seedWorld();
   await toLogin('Log in as customer');
   await screen.findByLabelText('Sign in with TriBridge', {}, SLOW);
   expect(screen.getByLabelText('TriBridge logo')).toBeTruthy();
-  await screen.findByLabelText('Continue with Google', {}, SLOW);
-});
-
-test('Google stays hidden until it is enabled in Supabase', async () => {
-  seedWorld();
-  backend.social.google = false;
-  await toLogin('Log in as customer');
-  await screen.findByLabelText('Sign in with TriBridge', {}, SLOW);
   expect(screen.queryByLabelText('Continue with Google')).toBeNull();
 });
 
@@ -304,13 +296,13 @@ test('a new person signing in with TriBridge on the customer side lands in the s
   expect(backend.profiles.find((p) => p.email === 'new@tribridge.test')?.role).toBe('customer');
 });
 
-test('a new person signing in with Google on the business side becomes an owner and sets up a business', async () => {
+test('a new person signing in with TriBridge on the business side becomes an owner and sets up a business', async () => {
   seedWorld();
-  backend.social.people.google = { email: 'shop@gmail.test', name: 'Shop Person' };
+  backend.social.people.tribridge = { email: 'shop@tribridge.test', name: 'Shop Person' };
   await toLogin('Log in as business');
-  await fireEvent.press(await screen.findByLabelText('Continue with Google', {}, SLOW));
+  await fireEvent.press(await screen.findByLabelText('Sign in with TriBridge', {}, SLOW));
   await screen.findByText('Last step before you start', {}, SLOW);
-  expect(backend.profiles.find((p) => p.email === 'shop@gmail.test')?.role).toBe('owner');
+  expect(backend.profiles.find((p) => p.email === 'shop@tribridge.test')?.role).toBe('owner');
 });
 
 test('closing the sign-in page changes nothing, and an error is shown in plain words', async () => {
@@ -328,9 +320,9 @@ test('closing the sign-in page changes nothing, and an error is shown in plain w
 
 test('an existing customer cannot use the business door through a social login', async () => {
   const w = seedWorld();
-  backend.social.people.google = { email: w.customer.email, name: w.customer.full_name };
+  backend.social.people.tribridge = { email: w.customer.email, name: w.customer.full_name };
   await toLogin('Log in as business');
-  await fireEvent.press(await screen.findByLabelText('Continue with Google', {}, SLOW));
+  await fireEvent.press(await screen.findByLabelText('Sign in with TriBridge', {}, SLOW));
   await screen.findByText(/belongs to a customer account/, {}, SLOW);
   expect(backend.session).toBeNull();
 });

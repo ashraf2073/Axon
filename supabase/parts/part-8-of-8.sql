@@ -64,7 +64,7 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- Sign in with TriBridge or Google. A new person who arrives this way has
+-- sign in with TriBridge. A new person who arrives this way has
 -- no role yet, so they start as a customer. Within 15 minutes of creating
 -- the account they may choose "owner" once, but only if they have not
 -- created a business or placed an order. Email accounts never use this.

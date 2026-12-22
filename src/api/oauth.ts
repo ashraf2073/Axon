@@ -4,42 +4,14 @@ import { parseAuthCallback } from '../lib/authUrl';
 import { AppError, friendly } from '../lib/errors';
 import { supabase } from '../lib/supabase';
 
-export type SocialProvider = 'tribridge' | 'google';
+export type SocialProvider = 'tribridge';
 
-export const PROVIDER_LABEL: Record<SocialProvider, string> = { tribridge: 'TriBridge', google: 'Google' };
+export const PROVIDER_LABEL: Record<SocialProvider, string> = { tribridge: 'TriBridge' };
 
 /** The names Supabase knows them by. TriBridge is a custom provider set up in the dashboard. */
-const PROVIDER_ID = { tribridge: 'custom:tribridge', google: 'google' } as const;
+const PROVIDER_ID = { tribridge: 'custom:tribridge' } as const;
 
 WebBrowser.maybeCompleteAuthSession();
-
-export interface EnabledProviders {
-  tribridge: boolean;
-  google: boolean;
-}
-
-let cached: Promise<EnabledProviders> | null = null;
-
-/**
- * Which sign-in buttons to show. The TriBridge button always shows. The Google button shows only once
- * Google is switched on in Supabase, so nobody taps a button that cannot work yet.
- */
-export function getEnabledProviders(): Promise<EnabledProviders> {
-  if (!cached) {
-    cached = (async () => {
-      try {
-        const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_ANON_KEY } });
-        if (!res.ok) throw new Error(String(res.status));
-        const body = (await res.json()) as { external?: Record<string, boolean> };
-        return { tribridge: true, google: body.external?.google === true };
-      } catch {
-        cached = null; // try again next time, for example once the phone is back online
-        return { tribridge: true, google: false };
-      }
-    })();
-  }
-  return cached;
-}
 
 /**
  * Opens the provider's sign-in page in the phone's browser and, when it sends the person back, starts

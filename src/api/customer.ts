@@ -3,10 +3,10 @@ import { supabase } from '../lib/supabase';
 import type { NearbyStore, Order, PayMethod, Product, Store, StoreWithCount } from '../types';
 
 export type ProductWithStore = Product & {
-  store: Pick<Store, 'id' | 'name' | 'currency' | 'phone' | 'payment_info' | 'logo_url'> | null;
+  store: Pick<Store, 'id' | 'name' | 'currency' | 'phone' | 'payment_info' | 'logo_url' | 'verified'> | null;
 };
 
-const STORE_FIELDS = 'id,name,currency,phone,payment_info,logo_url';
+const STORE_FIELDS = 'id,name,currency,phone,payment_info,logo_url,verified';
 
 /** Characters that would break a PostgREST filter are removed from what the shopper types. */
 function cleanQuery(q: string): string {

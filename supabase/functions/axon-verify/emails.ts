@@ -36,7 +36,7 @@ const C = {
   amber: '#ffab00',
   white: '#ffffff',
 };
-const FONT = "'Patrick Hand','Segoe Print','Trebuchet MS',Verdana,Arial,sans-serif";
+const FONT = "'Inter','Segoe UI',Roboto,'Helvetica Neue',Helvetica,Arial,sans-serif";
 
 export const DEFAULT_LOGO = 'https://axon-erp-5va3.onrender.com/icon.png';
 export const CONTACT_EMAIL = 'servicestribridge@gmail.com';
@@ -102,6 +102,7 @@ function layout(l: Layout): string {
     `${paras}${box}` +
     `</td></tr>` +
     `<tr><td style="padding:4px 26px 26px 26px;">` +
+    `<p style="margin:0 0 14px 0;padding:10px 12px;border:1px solid ${C.border};border-radius:10px;font-size:14px;line-height:1.5;color:${C.off};"><strong style="color:${C.white};">Check your spam folder.</strong> If this email landed in Spam or Junk, open it and tap <strong style="color:${C.white};">Not spam</strong> (or Report not spam), so our next emails reach your inbox.</p>` +
     `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.5;color:${C.muted};font-style:italic;">${l.ps}</p>` +
     `<div style="border-top:1px solid ${C.border};padding-top:14px;font-size:14px;line-height:1.5;color:${C.muted};">` +
     `Questions? Write to <a href="mailto:${CONTACT_EMAIL}" style="color:${C.blue};">${CONTACT_EMAIL}</a>. ` +
@@ -110,8 +111,11 @@ function layout(l: Layout): string {
   );
 }
 
+export const SPAM_NOTE =
+  'Check your spam folder. If this email landed in Spam or Junk, open it and tap Not spam (or Report not spam), so our next emails reach your inbox.';
+
 function toText(parts: string[]): string {
-  return parts.filter(Boolean).join('\n\n') + `\n\nQuestions? Write to ${CONTACT_EMAIL}.\nSent by the Axon group at Tribridge Studios.\n`;
+  return parts.filter(Boolean).join('\n\n') + `\n\n${SPAM_NOTE}\n\nQuestions? Write to ${CONTACT_EMAIL}.\nSent by the Axon group at Tribridge Studios.\n`;
 }
 
 export function buildEmail(kind: MailKind, ctx: MailContext): Mail {

@@ -64,7 +64,7 @@ insert into public.axon_admin (id) values (true) on conflict (id) do nothing;
 
 -- =====================================================================
 -- Version 2 (December 2026): shops near me, the free verified badge, and
--- sign in with TriBridge or Google. Everything below is repeatable too.
+-- sign in with TriBridge. Everything below is repeatable too.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------

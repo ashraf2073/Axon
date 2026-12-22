@@ -38,8 +38,8 @@ const C = {
   white: '#ffffff',
 };
 
-const HEAD = "'Patrick Hand','Segoe Print','Trebuchet MS',Verdana,Arial,sans-serif";
-const BODY = "'Patrick Hand','Trebuchet MS','Segoe UI',Roboto,Arial,sans-serif";
+const HEAD = "'Inter','Segoe UI',Roboto,'Helvetica Neue',Helvetica,Arial,sans-serif";
+const BODY = "'Inter','Segoe UI',Roboto,'Helvetica Neue',Helvetica,Arial,sans-serif";
 const MONO = "'SF Mono',Menlo,Consolas,'Liberation Mono','Courier New',monospace";
 
 const CONTACT = {
@@ -278,7 +278,7 @@ export function render(t, { logoUrl = DEFAULT_LOGO_URL } = {}) {
   <meta name="color-scheme" content="dark light">
   <meta name="supported-color-schemes" content="dark light">
   <title>${t.subject}</title>
-  <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;display=swap" rel="stylesheet">
   <style>
     body { margin:0; padding:0; background:${C.bg}; -webkit-text-size-adjust:100%; }
     table { border-collapse:separate; border-spacing:0; }
@@ -318,7 +318,8 @@ export function render(t, { logoUrl = DEFAULT_LOGO_URL } = {}) {
                     <span style="display:inline-block;padding:5px 14px;border-radius:999px;background:${hex(t.accent, 0.14)};border:1px solid ${hex(t.accent, 0.4)};font-family:${BODY};font-size:14px;line-height:18px;letter-spacing:2px;text-transform:uppercase;color:${t.accent};">${t.kicker}</span>
                     <h1 class="h1" style="margin:18px 0 16px;font-family:${HEAD};font-size:32px;line-height:38px;font-weight:normal;color:${C.white};">${t.headline}</h1>
 ${paragraphs}${cta}${noteBlock(t.note)}
-                    <p style="margin:24px 0 0;padding-top:18px;border-top:1px solid ${C.border};font-family:${BODY};font-size:16px;line-height:23px;color:${C.off};"><span style="color:${C.pink};">P.S.</span> ${t.ps}</p>
+                    <p style="margin:22px 0 0;padding:12px 14px;border:1px solid ${C.border2};border-radius:12px;font-family:${BODY};font-size:14px;line-height:21px;color:${C.off};">${strong('Check your spam folder.')} If this email landed in Spam or Junk, open it and tap ${strong('Not spam')} (or Report not spam), so our next emails reach your inbox.</p>
+                    <p style="margin:18px 0 0;padding-top:18px;border-top:1px solid ${C.border};font-family:${BODY};font-size:16px;line-height:23px;color:${C.off};"><span style="color:${C.pink};">P.S.</span> ${t.ps}</p>
                   </td>
                 </tr>
               </table>

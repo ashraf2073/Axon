@@ -152,7 +152,7 @@ begin
 
     if v_prod.track_stock then
       if v_prod.stock < v_qty then
-        raise exception '% has only % % left', v_prod.name, trim_scale(v_prod.stock)::text, v_prod.unit;
+        raise exception '% does not have enough in stock. Please lower the amount or remove it.', v_prod.name;
       end if;
       update public.axon_products set stock = stock - v_qty where id = v_prod.id;
     end if;

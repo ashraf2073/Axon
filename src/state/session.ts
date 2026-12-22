@@ -56,7 +56,7 @@ interface SessionState {
   init: () => () => void;
   loadAccount: (opts?: { force?: boolean }) => Promise<void>;
   signIn: (role: Role, email: string, password: string) => Promise<void>;
-  /** Sign in (or sign up) with TriBridge or Google. Returns false when the person closed the page. */
+  /** Sign in (or sign up) with TriBridge. Returns false when the person closed the page. */
   signInWithProvider: (role: Role, provider: SocialProvider) => Promise<boolean>;
   /** Confirms a new account with the code from its email, which also logs the person in. */
   confirmSignup: (role: Role, email: string, code: string) => Promise<void>;
@@ -162,7 +162,7 @@ export const useSession = create<SessionState>((set, get) => {
             return;
           }
           const expect = get().pendingRole;
-          // Someone who just arrived through TriBridge or Google has no role yet. The server lets a
+          // Someone who just arrived through TriBridge has no role yet. The server lets a
           // brand-new account pick its side once; for every other account this says no.
           if (expect && profile.role !== expect && (await claimRole(expect).catch(() => false))) {
             profile = { ...profile, role: expect };

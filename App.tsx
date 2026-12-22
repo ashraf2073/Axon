@@ -1,4 +1,4 @@
-import { PatrickHand_400Regular } from '@expo-google-fonts/patrick-hand';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { DarkTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -35,7 +35,10 @@ const MIN_SPLASH_MS = 1600;
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
-    PatrickHand_400Regular,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
   });
   const [minElapsed, setMinElapsed] = useState(false);
   const prefsLoaded = usePrefs((s) => s.loaded);

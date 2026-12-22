@@ -56,7 +56,7 @@ export function SellSheet({
   const unit = parseNumber(price);
   const priceOk = Number.isFinite(unit) && unit >= 0;
   const total = priceOk ? Math.round(unit * qty * 100) / 100 : 0;
-  const s = stockInfo(product);
+  const s = stockInfo(product, 'owner');
   const max = product.track_stock ? product.stock : null;
 
   const save = async () => {

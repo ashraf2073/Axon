@@ -158,9 +158,9 @@ export const PRIVACY: { title: string; body: string[] }[] = [
     ],
   },
   {
-    title: 'Sign in with TriBridge or Google',
+    title: 'Sign in with TriBridge',
     body: [
-      'If you sign in with TriBridge or Google, that service tells AXON your name and email address so an account can be made. AXON does not receive your password for either one.',
+      'If you sign in with TriBridge, TriBridge tells AXON your name and email address so an account can be made. AXON does not receive your TriBridge password.',
     ],
   },
   {

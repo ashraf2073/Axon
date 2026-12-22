@@ -17,6 +17,7 @@ import { Button } from '../../ui/Button';
 import { Badge } from '../../ui/Chips';
 import { Icon } from '../../ui/Icon';
 import { Card, Row } from '../../ui/Layout';
+import { VerifiedTick } from '../../ui/Verified';
 import { ProductImage } from '../../ui/Product';
 import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
@@ -95,9 +96,12 @@ export function OrdersScreen() {
                 <Text v="h3">{o.code}</Text>
                 <Badge label={ORDER_STATUS_LABEL[o.status]} color={c} />
               </Row>
-              <Text v="small" numberOfLines={1}>
-                {o.store?.name ?? 'Store'}
-              </Text>
+              <Row gap={6}>
+                <Text v="small" numberOfLines={1} style={{ flexShrink: 1 }}>
+                  {o.store?.name ?? 'Store'}
+                </Text>
+                {o.store?.verified ? <VerifiedTick size={14} /> : null}
+              </Row>
               <Text v="tiny">{formatDateTime(o.created_at, fmt)}</Text>
 
               {o.status !== 'cancelled' ? (

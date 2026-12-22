@@ -18,6 +18,7 @@ import { OwnerFrame } from '../../ui/OwnerFrame';
 import { ShopAvatar } from '../../ui/ShopAvatar';
 import { ErrorState, Loading } from '../../ui/States';
 import { VerifyPrompt } from '../../ui/VerifyPrompt';
+import { VerifiedTick } from '../../ui/Verified';
 import { Text } from '../../ui/Text';
 
 export function DashboardScreen() {
@@ -40,9 +41,12 @@ export function DashboardScreen() {
         <ShopAvatar uri={store.logo_url} name={store.name} size={60} />
         <View style={{ flex: 1 }}>
           <Text v="label">Hello, {firstName(profile?.full_name ?? '') || 'there'}</Text>
-          <Text v="h1" numberOfLines={1}>
-            {store.name}
-          </Text>
+          <Row gap={6}>
+            <Text v="h1" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {store.name}
+            </Text>
+            {store.verified ? <VerifiedTick size={20} /> : null}
+          </Row>
           <Text v="small" numberOfLines={1}>
             {storeKindLabel(store.kind)}
             {store.location ? ` / ${store.location}` : ''}

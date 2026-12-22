@@ -176,7 +176,7 @@ export interface Order {
   created_at: string;
   updated_at: string;
   items?: OrderItem[];
-  store?: Pick<Store, 'name' | 'phone' | 'payment_info' | 'currency' | 'logo_url'> | null;
+  store?: Pick<Store, 'name' | 'phone' | 'payment_info' | 'currency' | 'logo_url' | 'verified'> | null;
 }
 
 export interface Feedback {
