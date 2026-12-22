@@ -148,3 +148,16 @@ export function parseNumber(s: string): number {
   const v = parseFloat(s.replace(/,/g, '').trim());
   return Number.isFinite(v) ? v : NaN;
 }
+
+/** "850 m", "2.4 km", "36 km": how far away something is. */
+export function formatDistance(km: number): string {
+  if (!Number.isFinite(km)) return '';
+  if (km < 1) return `${Math.max(10, Math.round((km * 1000) / 10) * 10)} m`;
+  if (km < 10) return `${(Math.round(km * 10) / 10).toString()} km`;
+  return `${Math.round(km)} km`;
+}
+
+/** Whole days from one moment to another, never below zero. */
+export function daysBetween(fromIso: string, toIso: string): number {
+  return Math.max(0, Math.ceil((new Date(toIso).getTime() - new Date(fromIso).getTime()) / 86400000));
+}

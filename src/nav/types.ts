@@ -19,6 +19,7 @@ export type RootParams = {
   ProductForm: { id?: string } | undefined;
   StoreForm: { id?: string } | undefined;
   Businesses: undefined;
+  Verification: { storeId: string };
   More: undefined;
   Outbox: undefined;
   // customer

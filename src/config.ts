@@ -44,6 +44,18 @@ export const IS_CONFIGURED =
 /** Storage bucket created by supabase/schema.sql. */
 export const IMAGE_BUCKET = 'axon-images';
 
+/** Private storage bucket for verification photos and documents (created by supabase/schema.sql). */
+export const VERIFY_BUCKET = 'axon-verification';
+
+/** Name of the Supabase Edge Function that sends the verification emails. */
+export const VERIFY_FUNCTION = 'axon-verify';
+
+/** Days the team has to answer a verification request, and the wait before asking again. */
+export const VERIFY_DAYS = 30;
+
+/** Where the sign-in page sends the person back to the app. Matches "scheme" in app.json. */
+export const AUTH_REDIRECT = 'axon://auth-callback';
+
 export const APP_VERSION = '1.0.0';
 
 /** Contact details shown on the Contact and About pages. */

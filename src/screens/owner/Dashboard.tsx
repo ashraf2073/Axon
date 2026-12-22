@@ -15,7 +15,9 @@ import { Button } from '../../ui/Button';
 import { MonthlyBars, BarRow } from '../../ui/Charts';
 import { Card, Row, SectionTitle } from '../../ui/Layout';
 import { OwnerFrame } from '../../ui/OwnerFrame';
+import { ShopAvatar } from '../../ui/ShopAvatar';
 import { ErrorState, Loading } from '../../ui/States';
+import { VerifyPrompt } from '../../ui/VerifyPrompt';
 import { Text } from '../../ui/Text';
 
 export function DashboardScreen() {
@@ -34,16 +36,21 @@ export function DashboardScreen() {
 
   return (
     <OwnerFrame onRefresh={q.refresh} refreshing={q.refreshing}>
-      <View style={{ marginBottom: 16 }}>
-        <Text v="label">Hello, {firstName(profile?.full_name ?? '') || 'there'}</Text>
-        <Text v="h1" numberOfLines={1}>
-          {store.name}
-        </Text>
-        <Text v="small">
-          {storeKindLabel(store.kind)}
-          {store.location ? ` / ${store.location}` : ''}
-        </Text>
-      </View>
+      <Row gap={14} style={{ marginBottom: 16 }}>
+        <ShopAvatar uri={store.logo_url} name={store.name} size={60} />
+        <View style={{ flex: 1 }}>
+          <Text v="label">Hello, {firstName(profile?.full_name ?? '') || 'there'}</Text>
+          <Text v="h1" numberOfLines={1}>
+            {store.name}
+          </Text>
+          <Text v="small" numberOfLines={1}>
+            {storeKindLabel(store.kind)}
+            {store.location ? ` / ${store.location}` : ''}
+          </Text>
+        </View>
+      </Row>
+
+      <VerifyPrompt store={store} onOpen={() => nav.navigate('Verification', { storeId: store.id })} />
 
       {q.loading && !a ? (
         <Loading label="Loading your numbers" />

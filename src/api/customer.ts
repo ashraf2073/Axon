@@ -1,6 +1,6 @@
 import { check } from '../lib/errors';
 import { supabase } from '../lib/supabase';
-import type { Order, PayMethod, Product, Store, StoreWithCount } from '../types';
+import type { NearbyStore, Order, PayMethod, Product, Store, StoreWithCount } from '../types';
 
 export type ProductWithStore = Product & {
   store: Pick<Store, 'id' | 'name' | 'currency' | 'phone' | 'payment_info' | 'logo_url'> | null;
@@ -24,6 +24,21 @@ export async function searchStores(q: string): Promise<StoreWithCount[]> {
     query = query.or(`name.ilike.%${c}%,location.ilike.%${c}%,description.ilike.%${c}%,code.ilike.${c}`);
   }
   return (check(await query) ?? []) as StoreWithCount[];
+}
+
+/**
+ * Businesses near a point, nearest first. A search such as "water" keeps the businesses that sell it.
+ * The position is used for this one search and is not saved anywhere.
+ */
+export async function searchNearby(q: string, lat: number, lng: number, radiusKm: number): Promise<NearbyStore[]> {
+  const res = await supabase.rpc('axon_nearby_stores', {
+    p_lat: lat,
+    p_lng: lng,
+    p_query: q.trim().slice(0, 80),
+    p_radius_km: radiusKm,
+    p_limit: 60,
+  });
+  return (check(res) ?? []) as NearbyStore[];
 }
 
 /** Items from every store, newest first, optionally filtered by what the shopper typed. */

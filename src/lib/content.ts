@@ -89,7 +89,7 @@ export const ABOUT = {
     'the salon, the logistics company. No ghost fees. No bloat. Just clarity.',
 };
 
-export const PRIVACY_UPDATED = 'October 2026';
+export const PRIVACY_UPDATED = 'December 2026';
 
 export const PRIVACY: { title: string; body: string[] }[] = [
   {
@@ -103,7 +103,7 @@ export const PRIVACY: { title: string; body: string[] }[] = [
     title: 'What we store',
     body: [
       'Account: your name, email, phone number and whether you are a store owner or a customer.',
-      'Store owners: your business profile, items with prices, pictures and stock levels, sales and expenses.',
+      'Store owners: your business profile, the place of your business on the map, items with prices, pictures and stock levels, sales and expenses.',
       'Customers: the name and phone number you use at checkout, your orders and your wishlist.',
       'Everyone: suggestions you send to the AXON team.',
     ],
@@ -140,7 +140,27 @@ export const PRIVACY: { title: string; body: string[] }[] = [
   {
     title: 'Pictures',
     body: [
-      'Pictures you add for items and your business logo are uploaded to cloud storage and can be viewed by anyone with the link, so customers can see them. Do not upload pictures you want to keep private.',
+      'Pictures you add for items and your shop profile picture are uploaded to cloud storage and can be viewed by anyone with the link, so customers can see them. The shop profile picture is optional. Do not upload pictures you want to keep private.',
+    ],
+  },
+  {
+    title: 'Your location',
+    body: [
+      'Customers: when you search for shops near you, your phone\'s position is sent for that one search to sort the shops by distance. AXON does not save it and does not track you. You can say no and still browse every store.',
+      'Store owners: when you create or edit a business, the phone can pin where it is so customers nearby can find it. That pin belongs to the business and is shown to customers as a distance, so only pin a place you are happy to be found at.',
+    ],
+  },
+  {
+    title: 'The verified tick',
+    body: [
+      'The tick is free. To ask for it, a store owner sends photos of the business and one proof (a business certificate, a permit, an ID or another formal document). These go to a private folder that only the AXON team can open, through short-lived links.',
+      'They are used for this check only and are deleted once the team has decided or the request has run out after 30 days. We keep the decision, the date and any note to you. We email you when the request is received and when it is decided.',
+    ],
+  },
+  {
+    title: 'Sign in with TriBridge or Google',
+    body: [
+      'If you sign in with TriBridge or Google, that service tells AXON your name and email address so an account can be made. AXON does not receive your password for either one.',
     ],
   },
   {

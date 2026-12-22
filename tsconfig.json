@@ -6,5 +6,9 @@
       "jest",
       "node"
     ]
-  }
+  },
+  "exclude": [
+    "node_modules",
+    "supabase/functions/**/index.ts"
+  ]
 }

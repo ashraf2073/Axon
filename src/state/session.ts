@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { confirmSignupCode, passwordLogin } from '../api/account';
+import { claimRole, confirmSignupCode, passwordLogin } from '../api/account';
+import { signInWithProvider, type SocialProvider } from '../api/oauth';
 import { listMyStores } from '../api/owner';
 import { clearCache } from '../lib/cache';
 import { AppError, friendly, isNetworkError } from '../lib/errors';
@@ -55,6 +56,8 @@ interface SessionState {
   init: () => () => void;
   loadAccount: (opts?: { force?: boolean }) => Promise<void>;
   signIn: (role: Role, email: string, password: string) => Promise<void>;
+  /** Sign in (or sign up) with TriBridge or Google. Returns false when the person closed the page. */
+  signInWithProvider: (role: Role, provider: SocialProvider) => Promise<boolean>;
   /** Confirms a new account with the code from its email, which also logs the person in. */
   confirmSignup: (role: Role, email: string, code: string) => Promise<void>;
   /** 'local' ends the login on this phone only; 'global' (the default) ends it on every device. */
@@ -153,12 +156,17 @@ export const useSession = create<SessionState>((set, get) => {
         try {
           const res = await supabase.from('axon_profiles').select('*').eq('id', uid).maybeSingle();
           if (res.error) throw res.error;
-          const profile = res.data as Profile | null;
+          let profile = res.data as Profile | null;
           if (!profile) {
             set({ profile: null, accountLoaded: true, fromCache: false });
             return;
           }
           const expect = get().pendingRole;
+          // Someone who just arrived through TriBridge or Google has no role yet. The server lets a
+          // brand-new account pick its side once; for every other account this says no.
+          if (expect && profile.role !== expect && (await claimRole(expect).catch(() => false))) {
+            profile = { ...profile, role: expect };
+          }
           if (expect && profile.role !== expect) {
             await supabase.auth.signOut();
             throw new RoleMismatch(
@@ -215,6 +223,18 @@ export const useSession = create<SessionState>((set, get) => {
       try {
         await passwordLogin(email, password);
         await get().loadAccount({ force: true });
+      } finally {
+        set({ pendingRole: null });
+      }
+    },
+
+    signInWithProvider: async (role, provider) => {
+      set({ pendingRole: role });
+      try {
+        const finished = await signInWithProvider(provider);
+        if (!finished) return false;
+        await get().loadAccount({ force: true });
+        return true;
       } finally {
         set({ pendingRole: null });
       }

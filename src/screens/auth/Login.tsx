@@ -11,6 +11,7 @@ import { Notice } from '../../ui/Fields';
 import { Input } from '../../ui/Input';
 import { Badge } from '../../ui/Chips';
 import { Screen, Header } from '../../ui/Screen';
+import { SocialSignIn } from '../../ui/SocialButtons';
 import { Text } from '../../ui/Text';
 
 type Props = NativeStackScreenProps<RootParams, 'Login'>;
@@ -123,6 +124,8 @@ export function LoginScreen({ navigation, route }: Props) {
       </Pressable>
 
       <Button title="Log in" onPress={submit} loading={busy} />
+
+      <SocialSignIn role={role} />
 
       <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 22 }} />
 

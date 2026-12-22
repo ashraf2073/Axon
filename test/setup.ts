@@ -28,3 +28,5 @@ jest.mock('../src/lib/supabase', () => ({ supabase: require('./mockApi').supabas
 jest.mock('../src/api/account', () => require('./mockApi').accountApi);
 jest.mock('../src/api/owner', () => require('./mockApi').ownerApi);
 jest.mock('../src/api/customer', () => require('./mockApi').customerApi);
+jest.mock('../src/lib/location', () => require('./mockLocation').locationModule);
+jest.mock('../src/api/oauth', () => require('./mockApi').oauthApi);

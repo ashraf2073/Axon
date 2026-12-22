@@ -11,6 +11,7 @@ import { Badge } from '../../ui/Chips';
 import { Checkbox, Notice } from '../../ui/Fields';
 import { Input } from '../../ui/Input';
 import { Header, Screen } from '../../ui/Screen';
+import { SocialSignIn } from '../../ui/SocialButtons';
 import { Text } from '../../ui/Text';
 import { usePrefs } from '../../state/prefs';
 
@@ -145,6 +146,7 @@ export function SignupScreen({ navigation, route }: Props) {
       ) : null}
 
       <Button title="Create account" onPress={submit} loading={busy} />
+      <SocialSignIn role={role} />
       <Pressable onPress={() => navigation.replace('Login', { role })} hitSlop={8} style={{ alignSelf: 'center', marginTop: 16 }}>
         <Text v="small">
           Already have an account? <Text v="small" color={colors.blueLight}>Log in</Text>

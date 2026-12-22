@@ -1,4 +1,5 @@
 import { AppError, check } from '../lib/errors';
+import { callVerifyFunction } from '../lib/edge';
 import { localTimeZone } from '../lib/format';
 import { deleteImageByUrl } from '../lib/images';
 import { supabase } from '../lib/supabase';
@@ -15,6 +16,8 @@ import type {
   Sale,
   Store,
   StoreKind,
+  VerificationDocType,
+  VerificationState,
 } from '../types';
 
 // ---- businesses -------------------------------------------------------
@@ -28,6 +31,10 @@ export interface StoreInput {
   currency: Currency;
   payment_info: string;
   logo_url?: string | null;
+  /** where the business is; set from the phone's location */
+  lat?: number | null;
+  lng?: number | null;
+  located_at?: string | null;
 }
 
 export async function listMyStores(ownerId: string): Promise<Store[]> {
@@ -63,6 +70,47 @@ export async function deleteStore(store: Store): Promise<void> {
   }
   const res = await supabase.from('axon_stores').delete().eq('id', store.id);
   check({ data: true, error: res.error });
+}
+
+// ---- verified badge ---------------------------------------------------
+
+export async function getVerification(storeId: string): Promise<VerificationState> {
+  const res = await supabase.rpc('axon_my_verification', { p_store: storeId });
+  return check(res) as VerificationState;
+}
+
+export interface VerificationInput {
+  storeId: string;
+  docType: VerificationDocType;
+  note: string;
+  /** paths of photos of the business, already uploaded to the private bucket */
+  photos: string[];
+  /** paths of the proof (certificate, permit or ID), already uploaded */
+  docs: string[];
+}
+
+/** Sends the request. The server checks the 30-day rule, the photos and the proof. */
+export async function requestVerification(
+  input: VerificationInput,
+): Promise<{ id: string; submitted_at: string; next_try_at: string }> {
+  const res = await supabase.rpc('axon_request_verification', {
+    p_store: input.storeId,
+    p_doc_type: input.docType,
+    p_note: input.note,
+    p_photos: input.photos,
+    p_docs: input.docs,
+  });
+  return check(res) as { id: string; submitted_at: string; next_try_at: string };
+}
+
+/** Asks the email function to send "we got your request". Never throws: the request is already saved. */
+export async function emailVerificationSubmitted(id: string): Promise<boolean> {
+  try {
+    await callVerifyFunction({ action: 'submitted', id });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---- items ------------------------------------------------------------

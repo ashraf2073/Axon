@@ -965,3 +965,408 @@ on conflict (id) do nothing;
 update public.axon_admin
    set code_hash = extensions.crypt('ALM$@cell15', extensions.gen_salt('bf', 10))
  where id and code_hash = extensions.crypt('axon2026', code_hash);
+
+-- =====================================================================
+-- Version 2 (December 2026): shops near me, the free verified badge, and
+-- sign in with TriBridge or Google. Everything below is repeatable too.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- Where a business is, so customers can find the nearest ones
+-- ---------------------------------------------------------------------
+
+alter table public.axon_stores add column if not exists lat double precision;
+alter table public.axon_stores add column if not exists lng double precision;
+alter table public.axon_stores add column if not exists located_at timestamptz;
+alter table public.axon_stores add column if not exists verified boolean not null default false;
+alter table public.axon_stores add column if not exists verified_at timestamptz;
+
+-- Both numbers or neither, and on the globe. (A check that compares a missing number is not a failure
+-- in SQL, so the "is not null" parts are written out.)
+alter table public.axon_stores drop constraint if exists axon_stores_geo_check;
+alter table public.axon_stores add constraint axon_stores_geo_check check (
+  (lat is null and lng is null)
+  or (lat is not null and lng is not null
+      and lat between -90 and 90 and lng between -180 and 180));
+create index if not exists axon_stores_geo_idx on public.axon_stores (lat, lng) where lat is not null;
+
+-- The badge is never set by the owner. Owners may change only the details below.
+revoke insert, update on public.axon_stores from authenticated;
+grant insert (owner_id, name, kind, description, location, phone, currency, payment_info,
+              logo_url, lat, lng, located_at)
+  on public.axon_stores to authenticated;
+grant update (name, kind, description, location, phone, currency, payment_info,
+              logo_url, lat, lng, located_at)
+  on public.axon_stores to authenticated;
+
+-- Straight-line distance between two points on Earth, in kilometres.
+create or replace function public.axon_distance_km(
+  p_lat1 double precision, p_lng1 double precision,
+  p_lat2 double precision, p_lng2 double precision
+) returns double precision
+language sql immutable parallel safe set search_path = public, pg_temp as $$
+  select 12742 * asin(sqrt(least(1, greatest(0,
+    power(sin(radians(p_lat2 - p_lat1) / 2), 2)
+    + cos(radians(p_lat1)) * cos(radians(p_lat2)) * power(sin(radians(p_lng2 - p_lng1) / 2), 2)))))
+$$;
+
+-- Businesses near a point, nearest first. An empty search lists everything in range; a search such
+-- as "water" or "supermarket" keeps the businesses whose name, place, kind or products match.
+-- The customer's position is used for this one search and is never saved.
+create or replace function public.axon_nearby_stores(
+  p_lat double precision,
+  p_lng double precision,
+  p_query text default '',
+  p_radius_km double precision default 50,
+  p_limit int default 50
+) returns jsonb
+language plpgsql stable set search_path = public, pg_temp as $$
+declare
+  v_words text[];
+  v_radius double precision;
+  v_limit int;
+  v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if p_lat is null or p_lng is null or p_lat not between -90 and 90 or p_lng not between -180 and 180 then
+    raise exception 'Your location is not valid';
+  end if;
+  v_radius := least(greatest(coalesce(p_radius_km, 50), 0.1), 20000);
+  v_limit := least(greatest(coalesce(p_limit, 50), 1), 100);
+  v_words := array(
+    select t.w from unnest(regexp_split_to_array(lower(trim(coalesce(p_query, ''))), '\s+')) as t(w)
+     where t.w <> '' limit 6);
+
+  select coalesce(jsonb_agg(r.j order by r.km, r.nm), '[]'::jsonb) into v_out
+  from (
+    select s.name as nm, d.km as km,
+           to_jsonb(s) || jsonb_build_object(
+             'distance_km', round(d.km::numeric, 2),
+             'item_count', (select count(*) from public.axon_products p
+                             where p.store_id = s.id and p.active),
+             'matches', (select coalesce(jsonb_agg(m.name), '[]'::jsonb) from (
+                           select p.name from public.axon_products p
+                            where p.store_id = s.id and p.active and cardinality(v_words) > 0
+                              and exists (select 1 from unnest(v_words) as w(x)
+                                           where strpos(lower(p.name), w.x) > 0
+                                              or strpos(lower(p.category), w.x) > 0)
+                            order by p.name limit 3) m)
+           ) as j
+      from public.axon_stores s
+     cross join lateral (select public.axon_distance_km(p_lat, p_lng, s.lat, s.lng) as km) d
+     where s.lat is not null and s.lng is not null
+       and d.km <= v_radius
+       and not exists (
+         select 1 from unnest(v_words) as w(x)
+          where not (
+            strpos(lower(s.name), w.x) > 0
+            or strpos(lower(s.location), w.x) > 0
+            or strpos(lower(s.description), w.x) > 0
+            or lower(s.code) = w.x
+            or (s.kind <> 'other' and strpos(w.x, s.kind) > 0)
+            or exists (select 1 from public.axon_products p
+                        where p.store_id = s.id and p.active
+                          and (strpos(lower(p.name), w.x) > 0 or strpos(lower(p.category), w.x) > 0))))
+     order by d.km, s.name
+     limit v_limit
+  ) r;
+  return v_out;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- The free verified badge. An owner sends photos of the business and one
+-- proof (a certificate, a permit, or an ID). The team decides within 30
+-- days. No answer in 30 days counts as declined, and a new request is
+-- refused until 30 days have passed since the last one.
+-- ---------------------------------------------------------------------
+
+create table if not exists public.axon_verifications (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.axon_stores (id) on delete cascade,
+  owner_id uuid not null references public.axon_profiles (id) on delete cascade,
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected', 'expired')),
+  doc_type text not null
+    check (doc_type in ('business_certificate', 'business_permit', 'national_id', 'passport', 'other_proof')),
+  note text not null default '' check (char_length(note) <= 300),
+  photo_paths text[] not null check (cardinality(photo_paths) between 2 and 5),
+  doc_paths text[] not null check (cardinality(doc_paths) between 1 and 3),
+  submitted_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decision_note text not null default '' check (char_length(decision_note) <= 500),
+  emailed_submitted_at timestamptz,
+  emailed_decided_at timestamptz,
+  files_removed_at timestamptz
+);
+create index if not exists axon_verifications_store_idx
+  on public.axon_verifications (store_id, submitted_at desc);
+create unique index if not exists axon_verifications_one_pending
+  on public.axon_verifications (store_id) where status = 'pending';
+
+-- Closed table: nobody reads or writes it directly. Owners use the functions below, the admin uses
+-- axon_admin_verify, and the email function uses the service key.
+alter table public.axon_verifications enable row level security;
+revoke all on public.axon_verifications from anon, authenticated;
+
+-- Private storage for the photos and papers. Files live in folders named
+-- <owner id>/<business id>/, and only that owner can add or remove them.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('axon-verification', 'axon-verification', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists axon_verify_files_select on storage.objects;
+create policy axon_verify_files_select on storage.objects
+  for select to authenticated
+  using (bucket_id = 'axon-verification'
+         and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists axon_verify_files_insert on storage.objects;
+create policy axon_verify_files_insert on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'axon-verification'
+              and (storage.foldername(name))[1] = (select auth.uid())::text
+              and (storage.foldername(name))[2] in
+                  (select id::text from public.axon_stores where owner_id = (select auth.uid())));
+drop policy if exists axon_verify_files_delete on storage.objects;
+create policy axon_verify_files_delete on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'axon-verification'
+         and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- A request nobody answered in 30 days is declined.
+create or replace function public.axon_expire_verifications() returns void
+language sql security definer set search_path = public, pg_temp as $$
+  update public.axon_verifications
+     set status = 'expired', decided_at = submitted_at + interval '30 days'
+   where status = 'pending' and submitted_at <= now() - interval '30 days'
+$$;
+
+-- Send a verification request. The server, not the app, enforces every rule.
+create or replace function public.axon_request_verification(
+  p_store uuid, p_doc_type text, p_note text, p_photos text[], p_docs text[]
+) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_uid uuid := auth.uid();
+  v_store public.axon_stores;
+  v_last public.axon_verifications;
+  v_prefix text;
+  v_files text[];
+  v_row public.axon_verifications;
+begin
+  if v_uid is null then raise exception 'Sign in first'; end if;
+  select * into v_store from public.axon_stores where id = p_store and owner_id = v_uid;
+  if not found then raise exception 'That business is not yours'; end if;
+  if v_store.verified then raise exception 'This business is already verified'; end if;
+
+  perform public.axon_expire_verifications();
+  select * into v_last from public.axon_verifications
+   where store_id = p_store order by submitted_at desc limit 1;
+  if found and v_last.submitted_at > now() - interval '30 days' then
+    if v_last.status = 'pending' then
+      raise exception 'Your request is still being considered. If you hear nothing, you can ask again on %.',
+        to_char(v_last.submitted_at + interval '30 days', 'DD Mon YYYY');
+    end if;
+    raise exception 'You asked recently. You can ask again on %.',
+      to_char(v_last.submitted_at + interval '30 days', 'DD Mon YYYY');
+  end if;
+
+  if p_doc_type is null
+     or p_doc_type not in ('business_certificate', 'business_permit', 'national_id', 'passport', 'other_proof') then
+    raise exception 'Choose which document you are sending';
+  end if;
+  if coalesce(cardinality(p_photos), 0) < 2 then
+    raise exception 'Add at least 2 clear photos of your business';
+  end if;
+  if cardinality(p_photos) > 5 then raise exception 'Send at most 5 photos of your business'; end if;
+  if coalesce(cardinality(p_docs), 0) < 1 then
+    raise exception 'Add a photo of your business document or your ID';
+  end if;
+  if cardinality(p_docs) > 3 then raise exception 'Send at most 3 pages of proof'; end if;
+
+  v_prefix := v_uid::text || '/' || p_store::text || '/';
+  v_files := p_photos || p_docs;
+  if exists (select 1 from unnest(v_files) as f(x) where x is null or left(x, length(v_prefix)) <> v_prefix) then
+    raise exception 'Those files do not belong to this business';
+  end if;
+  if (select count(distinct x) from unnest(v_files) as f(x)) <> cardinality(v_files) then
+    raise exception 'The same file was added twice';
+  end if;
+  -- the files must really be in the private bucket
+  if (select count(*) from storage.objects o
+       where o.bucket_id = 'axon-verification' and o.name = any(v_files)) <> cardinality(v_files) then
+    raise exception 'Some of your photos did not upload. Please try again.';
+  end if;
+
+  insert into public.axon_verifications (store_id, owner_id, doc_type, note, photo_paths, doc_paths)
+  values (p_store, v_uid, p_doc_type, left(coalesce(p_note, ''), 300), p_photos, p_docs)
+  returning * into v_row;
+  return jsonb_build_object(
+    'id', v_row.id, 'status', v_row.status, 'submitted_at', v_row.submitted_at,
+    'next_try_at', v_row.submitted_at + interval '30 days');
+end $$;
+
+-- Where a business stands: verified, waiting, declined, and when it may ask again.
+create or replace function public.axon_my_verification(p_store uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_uid uuid := auth.uid();
+  v_store public.axon_stores;
+  v_last public.axon_verifications;
+  v_found boolean;
+begin
+  if v_uid is null then raise exception 'Sign in first'; end if;
+  select * into v_store from public.axon_stores where id = p_store and owner_id = v_uid;
+  if not found then raise exception 'That business is not yours'; end if;
+  perform public.axon_expire_verifications();
+  select * into v_last from public.axon_verifications
+   where store_id = p_store order by submitted_at desc limit 1;
+  v_found := found;
+  return jsonb_build_object(
+    'verified', v_store.verified,
+    'verified_at', v_store.verified_at,
+    'can_apply', not v_store.verified and (not v_found or v_last.submitted_at <= now() - interval '30 days'),
+    'next_try_at', case when v_found then v_last.submitted_at + interval '30 days' end,
+    'server_now', now(),
+    'request', case when v_found then jsonb_build_object(
+        'id', v_last.id,
+        'status', v_last.status,
+        'submitted_at', v_last.submitted_at,
+        'decided_at', v_last.decided_at,
+        'decision_note', v_last.decision_note,
+        'submitted_email_sent', v_last.emailed_submitted_at is not null,
+        'files_removed', v_last.files_removed_at is not null) end);
+end $$;
+
+-- Admin side. The passcode is checked (and wrong guesses are locked out) by axon_admin itself.
+create or replace function public.axon_admin_verify(p_code text, p_action text, p_args jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_gate jsonb;
+  v_id uuid;
+  v_row public.axon_verifications;
+  v_note text;
+  v_decision text;
+  v_data jsonb;
+begin
+  v_gate := public.axon_admin(p_code, 'login', '{}'::jsonb);
+  if not coalesce((v_gate ->> 'ok')::boolean, false) then return v_gate; end if;
+  perform public.axon_expire_verifications();
+
+  if p_action = 'list_verifications' then
+    select coalesce(jsonb_agg(to_jsonb(v) order by v.submitted_at), '[]'::jsonb) into v_data
+      from (select r.id, r.status, r.doc_type, r.note, r.photo_paths, r.doc_paths, r.submitted_at,
+                   r.decided_at, r.decision_note, r.emailed_submitted_at, r.emailed_decided_at,
+                   r.submitted_at + interval '30 days' as expires_at,
+                   s.id as store_id, s.name as store_name, s.kind as store_kind, s.code as store_code,
+                   s.location as store_location, s.phone as store_phone, s.lat, s.lng,
+                   p.full_name as owner_name, p.email as owner_email, p.phone as owner_phone
+              from public.axon_verifications r
+              join public.axon_stores s on s.id = r.store_id
+              join public.axon_profiles p on p.id = r.owner_id
+             where r.status = 'pending' or r.decided_at > now() - interval '60 days'
+             order by r.submitted_at limit 300) v;
+    return jsonb_build_object('ok', true, 'data', v_data);
+
+  elsif p_action = 'decide_verification' then
+    begin
+      v_id := (p_args ->> 'id')::uuid;
+    exception when others then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end;
+    v_decision := p_args ->> 'decision';
+    v_note := left(coalesce(p_args ->> 'note', ''), 500);
+    if v_decision is null or v_decision not in ('approve', 'reject') then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end if;
+    select * into v_row from public.axon_verifications where id = v_id for update;
+    if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+    if v_row.status = 'expired' then return jsonb_build_object('ok', false, 'error', 'expired'); end if;
+    if v_row.status <> 'pending' then return jsonb_build_object('ok', false, 'error', 'already_decided'); end if;
+    if v_decision = 'approve' then
+      update public.axon_verifications
+         set status = 'approved', decided_at = now(), decision_note = v_note where id = v_id;
+      update public.axon_stores set verified = true, verified_at = now() where id = v_row.store_id;
+    else
+      update public.axon_verifications
+         set status = 'rejected', decided_at = now(), decision_note = v_note where id = v_id;
+    end if;
+    return jsonb_build_object('ok', true, 'data',
+      jsonb_build_object('id', v_id, 'status', case when v_decision = 'approve' then 'approved' else 'rejected' end));
+  end if;
+
+  return jsonb_build_object('ok', false, 'error', 'unknown_action');
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Sign in with TriBridge or Google. A new person who arrives this way has
+-- no role yet, so they start as a customer. Within 15 minutes of creating
+-- the account they may choose "owner" once, but only if they have not
+-- created a business or placed an order. Email accounts never use this.
+-- ---------------------------------------------------------------------
+
+create or replace function public.axon_new_user() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into public.axon_profiles (id, role, full_name, phone, email)
+  values (
+    new.id,
+    case when new.raw_user_meta_data ->> 'axon_role' = 'owner' then 'owner' else 'customer' end,
+    left(coalesce(nullif(new.raw_user_meta_data ->> 'full_name', ''), new.raw_user_meta_data ->> 'name', ''), 80),
+    left(coalesce(new.raw_user_meta_data ->> 'phone', ''), 30),
+    lower(coalesce(new.email, ''))
+  )
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+create or replace function public.axon_claim_role(p_role text) returns jsonb
+language plpgsql security definer set search_path = public, auth, pg_temp as $$
+declare
+  v_uid uuid := auth.uid();
+  v_profile public.axon_profiles;
+  v_provider text;
+begin
+  if v_uid is null then raise exception 'Sign in first'; end if;
+  if p_role is null or p_role not in ('owner', 'customer') then raise exception 'Choose owner or customer'; end if;
+  select * into v_profile from public.axon_profiles where id = v_uid;
+  if not found then return jsonb_build_object('ok', false); end if;
+  if v_profile.role = p_role then return jsonb_build_object('ok', true, 'role', p_role); end if;
+  select coalesce(raw_app_meta_data ->> 'provider', 'email') into v_provider from auth.users where id = v_uid;
+  if v_provider = 'email'
+     or v_profile.created_at < now() - interval '15 minutes'
+     or exists (select 1 from public.axon_stores where owner_id = v_uid)
+     or exists (select 1 from public.axon_orders where customer_id = v_uid) then
+    return jsonb_build_object('ok', false);
+  end if;
+  update public.axon_profiles set role = p_role where id = v_uid;
+  return jsonb_build_object('ok', true, 'role', p_role);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Who may call the version 2 functions
+-- ---------------------------------------------------------------------
+
+revoke all on function
+  public.axon_distance_km(double precision, double precision, double precision, double precision),
+  public.axon_nearby_stores(double precision, double precision, text, double precision, int),
+  public.axon_expire_verifications(),
+  public.axon_request_verification(uuid, text, text, text[], text[]),
+  public.axon_my_verification(uuid),
+  public.axon_admin_verify(text, text, jsonb),
+  public.axon_claim_role(text)
+from public, anon, authenticated;
+
+grant execute on function
+  public.axon_distance_km(double precision, double precision, double precision, double precision),
+  public.axon_nearby_stores(double precision, double precision, text, double precision, int),
+  public.axon_request_verification(uuid, text, text, text[], text[]),
+  public.axon_my_verification(uuid),
+  public.axon_claim_role(text)
+to authenticated;
+
+-- Signed-out screens: the admin door again (it checks the passcode itself).
+grant execute on function public.axon_admin_verify(text, text, jsonb) to anon, authenticated;

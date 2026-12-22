@@ -15,6 +15,7 @@ import { Badge } from '../../ui/Chips';
 import { Icon } from '../../ui/Icon';
 import { Card, Row } from '../../ui/Layout';
 import { ProductImage, QtyStepper, stockInfo } from '../../ui/Product';
+import { ShopAvatar } from '../../ui/ShopAvatar';
 import { Header, Screen } from '../../ui/Screen';
 import { ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
@@ -127,7 +128,7 @@ export function ProductDetailScreen({ navigation, route }: Props) {
                 style={{ marginTop: 16 }}
               >
                 <Row gap={12}>
-                  <ProductImage uri={store.logo_url} style={{ width: 44, height: 44, borderRadius: 12 }} />
+                  <ShopAvatar uri={store.logo_url} name={store.name} size={44} />
                   <View style={{ flex: 1 }}>
                     <Text v="tiny">Sold by</Text>
                     <Text v="bodyMed" numberOfLines={1}>
