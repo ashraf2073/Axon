@@ -61,7 +61,7 @@ test('the admin inbox needs the passcode, and the team can triage messages', asy
   await fireEvent.press(screen.getByLabelText('Unlock'));
   await screen.findByText('Wrong passcode.', {}, SLOW);
 
-  await type('Passcode', 'axon2026');
+  await type('Passcode', 'test-passcode-1234');
   await fireEvent.press(screen.getByLabelText('Unlock'));
   await screen.findByText('The cart total looks wrong on my phone', {}, SLOW);
   expect(screen.getByText('Owners')).toBeTruthy();

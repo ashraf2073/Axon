@@ -9,9 +9,9 @@ import * as account from '../../src/api/account';
 import * as customer from '../../src/api/customer';
 import * as owner from '../../src/api/owner';
 import type { Store } from '../../src/types';
-import { as, signup, sql, startServer, stopServer } from './client';
+import { ADMIN_CODE, as, signup, sql, startServer, stopServer } from './client';
 
-const CODE = 'ALM$@cell15';
+const CODE = ADMIN_CODE;
 const NAIROBI = { lat: -1.2864, lng: 36.8172 };
 
 let o1: string;

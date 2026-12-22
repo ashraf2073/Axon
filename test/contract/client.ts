@@ -1,5 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { spawn, type ChildProcess } from 'node:child_process';
+
+/** The passcode the contract tests give the pretend database. Not a real one. */
+export const ADMIN_CODE = 'contract-test-code-1';
 import * as http from 'node:http';
 import * as path from 'node:path';
 
@@ -63,7 +66,10 @@ function fetchLike(input: unknown, init?: { method?: string; headers?: unknown; 
 }
 
 export async function startServer(): Promise<void> {
-  child = spawn(process.execPath, [path.join(__dirname, 'server.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(process.execPath, [path.join(__dirname, 'server.mjs')], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, AXON_TEST_ADMIN_CODE: ADMIN_CODE },
+  });
   const port = await new Promise<number>((resolve, reject) => {
     const fail = (m: string) => reject(new Error(`test server: ${m}`));
     let log = '';

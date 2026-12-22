@@ -54,19 +54,13 @@ create policy axon_images_delete on storage.objects
              (select id::text from public.axon_stores where owner_id = (select auth.uid())));
 
 -- ---------------------------------------------------------------------
--- Admin passcode. It is stored only as a bcrypt hash and is never sent to
--- phones. Running this file again keeps a passcode you changed inside the app.
+-- Admin passcode. This file does not contain it. It is stored only as a bcrypt
+-- hash and is never sent to phones. Until you set one, nobody can open the admin
+-- panel. Set it with GitHub > Actions > "Set admin passcode" (it reads the secret
+-- ADMIN_PASSCODE). Running this file again never changes the passcode.
 -- ---------------------------------------------------------------------
 
-insert into public.axon_admin (id, code_hash)
-values (true, extensions.crypt('ALM$@cell15', extensions.gen_salt('bf', 10)))
-on conflict (id) do nothing;
-
--- A project that still has the original sample passcode is moved to the one above, so nothing has
--- to be edited by hand. A passcode that was changed inside the app is left alone.
-update public.axon_admin
-   set code_hash = extensions.crypt('ALM$@cell15', extensions.gen_salt('bf', 10))
- where id and code_hash = extensions.crypt('axon2026', code_hash);
+insert into public.axon_admin (id) values (true) on conflict (id) do nothing;
 
 -- =====================================================================
 -- Version 2 (December 2026): shops near me, the free verified badge, and
@@ -174,3 +168,29 @@ begin
   ) r;
   return v_out;
 end $$;
+
+-- ---------------------------------------------------------------------
+-- The free verified badge. An owner sends photos of the business and one
+-- proof (a certificate, a permit, or an ID). The team decides within 30
+-- days. No answer in 30 days counts as declined, and a new request is
+-- refused until 30 days have passed since the last one.
+-- ---------------------------------------------------------------------
+
+create table if not exists public.axon_verifications (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.axon_stores (id) on delete cascade,
+  owner_id uuid not null references public.axon_profiles (id) on delete cascade,
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected', 'expired')),
+  doc_type text not null
+    check (doc_type in ('business_certificate', 'business_permit', 'national_id', 'passport', 'other_proof')),
+  note text not null default '' check (char_length(note) <= 300),
+  photo_paths text[] not null check (cardinality(photo_paths) between 2 and 5),
+  doc_paths text[] not null check (cardinality(doc_paths) between 1 and 3),
+  submitted_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decision_note text not null default '' check (char_length(decision_note) <= 500),
+  emailed_submitted_at timestamptz,
+  emailed_decided_at timestamptz,
+  files_removed_at timestamptz
+);

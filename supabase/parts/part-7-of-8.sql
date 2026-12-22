@@ -1,32 +1,6 @@
 -- AXON database setup, part 7 of 8. Run the parts in order, one at a time.
 -- When this part says Success, open the next one. Do not skip any.
 
-
--- ---------------------------------------------------------------------
--- The free verified badge. An owner sends photos of the business and one
--- proof (a certificate, a permit, or an ID). The team decides within 30
--- days. No answer in 30 days counts as declined, and a new request is
--- refused until 30 days have passed since the last one.
--- ---------------------------------------------------------------------
-
-create table if not exists public.axon_verifications (
-  id uuid primary key default gen_random_uuid(),
-  store_id uuid not null references public.axon_stores (id) on delete cascade,
-  owner_id uuid not null references public.axon_profiles (id) on delete cascade,
-  status text not null default 'pending'
-    check (status in ('pending', 'approved', 'rejected', 'expired')),
-  doc_type text not null
-    check (doc_type in ('business_certificate', 'business_permit', 'national_id', 'passport', 'other_proof')),
-  note text not null default '' check (char_length(note) <= 300),
-  photo_paths text[] not null check (cardinality(photo_paths) between 2 and 5),
-  doc_paths text[] not null check (cardinality(doc_paths) between 1 and 3),
-  submitted_at timestamptz not null default now(),
-  decided_at timestamptz,
-  decision_note text not null default '' check (char_length(decision_note) <= 500),
-  emailed_submitted_at timestamptz,
-  emailed_decided_at timestamptz,
-  files_removed_at timestamptz
-);
 create index if not exists axon_verifications_store_idx
   on public.axon_verifications (store_id, submitted_at desc);
 create unique index if not exists axon_verifications_one_pending

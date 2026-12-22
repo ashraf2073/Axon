@@ -27,6 +27,13 @@ if (process.env.AXON_SCHEMA_PARTS) {
   await db.exec(readFileSync(path.join(here, '../../supabase/schema.sql'), 'utf8'));
 }
 
+// The schema carries no passcode; the tests set their own (not a real one).
+if (process.env.AXON_TEST_ADMIN_CODE) {
+  await db.query("update public.axon_admin set code_hash = extensions.crypt($1, extensions.gen_salt('bf', 4)) where id", [
+    process.env.AXON_TEST_ADMIN_CODE,
+  ]);
+}
+
 // ---------------------------------------------------------------- metadata
 
 const fks = (

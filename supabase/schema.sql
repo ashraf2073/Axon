@@ -216,8 +216,10 @@ create index if not exists axon_feedback_user_idx on public.axon_feedback (user_
 -- Admin passcode (hashed) and a log of failed attempts used for lock-outs.
 create table if not exists public.axon_admin (
   id boolean primary key default true check (id),
-  code_hash text not null
+  code_hash text
 );
+-- Older copies of this file made the hash mandatory (and filled it with a sample passcode).
+alter table public.axon_admin alter column code_hash drop not null;
 create table if not exists public.axon_attempts (
   id bigint generated always as identity primary key,
   kind text not null,
@@ -952,19 +954,13 @@ create policy axon_images_delete on storage.objects
              (select id::text from public.axon_stores where owner_id = (select auth.uid())));
 
 -- ---------------------------------------------------------------------
--- Admin passcode. It is stored only as a bcrypt hash and is never sent to
--- phones. Running this file again keeps a passcode you changed inside the app.
+-- Admin passcode. This file does not contain it. It is stored only as a bcrypt
+-- hash and is never sent to phones. Until you set one, nobody can open the admin
+-- panel. Set it with GitHub > Actions > "Set admin passcode" (it reads the secret
+-- ADMIN_PASSCODE). Running this file again never changes the passcode.
 -- ---------------------------------------------------------------------
 
-insert into public.axon_admin (id, code_hash)
-values (true, extensions.crypt('ALM$@cell15', extensions.gen_salt('bf', 10)))
-on conflict (id) do nothing;
-
--- A project that still has the original sample passcode is moved to the one above, so nothing has
--- to be edited by hand. A passcode that was changed inside the app is left alone.
-update public.axon_admin
-   set code_hash = extensions.crypt('ALM$@cell15', extensions.gen_salt('bf', 10))
- where id and code_hash = extensions.crypt('axon2026', code_hash);
+insert into public.axon_admin (id) values (true) on conflict (id) do nothing;
 
 -- =====================================================================
 -- Version 2 (December 2026): shops near me, the free verified badge, and

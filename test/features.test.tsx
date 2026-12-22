@@ -256,7 +256,7 @@ test('the admin approves a request, the tick appears on the business, and the ow
   await giveConsent();
   await openApp();
   await fireEvent.press(await screen.findByText('Admin', {}, SLOW));
-  await type('Passcode', 'axon2026');
+  await type('Passcode', 'test-passcode-1234');
   await fireEvent.press(screen.getByLabelText('Unlock'));
 
   await screen.findByText(/Verification requests \(1 waiting\)/, {}, SLOW);

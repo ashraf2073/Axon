@@ -4,10 +4,11 @@
 //   action "decided"    the admin (passcode) asks for the approved or declined email; the photos are then deleted
 //   action "files"      the admin (passcode) asks for short-lived links to a waiting request's photos
 //
-// Deploy it with the "Deploy verify function" workflow (GitHub > Actions). It needs these secrets:
-//   BREVO_API_KEY      Brevo > SMTP and API > API keys (this is not the SMTP key)
-//   MAIL_FROM_EMAIL    optional, the sender address (must be a verified sender in Brevo)
-//   MAIL_FROM_NAME     optional, default "AXON"
+// Deploy it with the "Deploy verify function" workflow (GitHub > Actions). It needs these GitHub secrets:
+//   GMAIL_ADDRESS       the Gmail address that sends the emails
+//   GMAIL_APP_PASSWORD  a Google App Password for that address (not the normal password)
+//   SMTP_SENDER_NAME    optional, the name people see, default "AXON"
+// The emails go out through smtp.gmail.com on port 465. Supabase functions may not use ports 25 and 587.
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are filled in by Supabase itself, and the
 // service key never leaves this function.
 //
@@ -16,6 +17,7 @@
 // or a decision; the app shows a "send it again" button.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmail, type MailKind } from './emails.ts';
+import { type Conn, sendMail as smtpSend, SmtpError } from './smtp.ts';
 
 const BUCKET = 'axon-verification';
 const SIGNED_SECONDS = 600;
@@ -23,9 +25,12 @@ const SIGNED_SECONDS = 600;
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
-const BREVO_KEY = Deno.env.get('BREVO_API_KEY') ?? '';
-const FROM_EMAIL = Deno.env.get('MAIL_FROM_EMAIL') || 'servicestribridge@gmail.com';
-const FROM_NAME = Deno.env.get('MAIL_FROM_NAME') || 'AXON';
+const GMAIL_ADDRESS = (Deno.env.get('GMAIL_ADDRESS') ?? '').trim();
+// Google shows the app password in groups with spaces; the spaces are not part of it
+const GMAIL_APP_PASSWORD = (Deno.env.get('GMAIL_APP_PASSWORD') ?? '').replace(/\s+/g, '');
+const SENDER_NAME = (Deno.env.get('SMTP_SENDER_NAME') ?? '').trim() || 'AXON';
+const SMTP_HOST = Deno.env.get('SMTP_HOST') || 'smtp.gmail.com';
+const SMTP_PORT = Number(Deno.env.get('SMTP_PORT') || 465);
 const LOGO_URL = Deno.env.get('LOGO_URL') || undefined;
 
 const CORS = {
@@ -150,22 +155,49 @@ async function contextFor(row: Row) {
   };
 }
 
+/** An encrypted connection to the mail server, in the shape the small SMTP sender expects. */
+async function connectTls(hostname: string, port: number): Promise<Conn> {
+  const conn = await Deno.connectTls({ hostname, port });
+  const reader = conn.readable.getReader();
+  const writer = conn.writable.getWriter();
+  const dec = new TextDecoder();
+  const enc = new TextEncoder();
+  return {
+    async read() {
+      const { value, done } = await reader.read();
+      return done ? null : dec.decode(value);
+    },
+    async write(text) {
+      await writer.write(enc.encode(text));
+    },
+    async close() {
+      try {
+        await writer.close();
+      } catch {
+        // already closed
+      }
+      try {
+        conn.close();
+      } catch {
+        // already closed
+      }
+    },
+  };
+}
+
 async function sendMail(to: string, toName: string, kind: MailKind, ctx: Parameters<typeof buildEmail>[1]): Promise<void> {
-  if (!BREVO_KEY) throw new Fail(503, 'Email is not switched on yet (BREVO_API_KEY is missing).');
+  if (!GMAIL_ADDRESS || !GMAIL_APP_PASSWORD) {
+    throw new Fail(503, 'Email is not switched on yet (GMAIL_ADDRESS or GMAIL_APP_PASSWORD is missing).');
+  }
   const mail = buildEmail(kind, ctx);
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: { 'api-key': BREVO_KEY, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({
-      sender: { email: FROM_EMAIL, name: FROM_NAME },
-      to: [{ email: to, name: toName || undefined }],
-      subject: mail.subject,
-      htmlContent: mail.html,
-      textContent: mail.text,
-    }),
-  });
-  if (!res.ok) {
-    console.error('brevo', res.status, (await res.text()).slice(0, 300));
+  try {
+    await smtpSend(
+      connectTls,
+      { host: SMTP_HOST, port: SMTP_PORT, user: GMAIL_ADDRESS, pass: GMAIL_APP_PASSWORD, fromName: SENDER_NAME },
+      { to, toName, subject: mail.subject, html: mail.html, text: mail.text },
+    );
+  } catch (e) {
+    console.error('smtp', e instanceof SmtpError ? `${e.code ?? ''} ${e.message}` : String(e));
     throw new Fail(502, 'The email could not be sent just now. Please try again in a moment.');
   }
 }

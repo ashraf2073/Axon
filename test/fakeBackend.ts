@@ -72,7 +72,7 @@ export const backend = {
     people: { tribridge: null, google: null } as Record<'tribridge' | 'google', { email: string; name: string } | null>,
     error: '' as string,
   },
-  adminCode: 'axon2026',
+  adminCode: 'test-passcode-1234',
   seq: 0,
   /** codes the pretend email service "sent", by email address */
   resetCodes: {} as Record<string, string>,
@@ -124,7 +124,7 @@ export function resetBackend() {
   backend.emailsBroken = false;
   backend.location = { access: 'ask', fix: null, settingsOpened: 0 };
   backend.social = { google: true, people: { tribridge: null, google: null }, error: '' };
-  backend.adminCode = 'axon2026';
+  backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
   backend.resetCodes = {};
   backend.requireConfirm = false;
