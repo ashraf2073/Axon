@@ -1,34 +1,42 @@
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
-import { DarkTheme, NavigationContainer, type Theme } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, NavigationContainer, type NavigationState, type PartialState, type Theme } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { IS_CONFIGURED } from './src/config';
 import { RootNavigator } from './src/nav/RootNavigator';
 import { usePrefs } from './src/state/prefs';
 import { useSession } from './src/state/session';
 import { useOfflineSync } from './src/state/sync';
-import { colors } from './src/theme';
+import { loadThemePref } from './src/state/themePref';
+import { useUpdate } from './src/state/update';
+import { colors, useThemeMode, type ThemeMode } from './src/theme';
 import { Splash } from './src/ui/Splash';
 import { ToastHost } from './src/ui/Toast';
+import { UpdateNotice } from './src/ui/UpdateNotice';
 
 // Keep the native splash up until the fonts are ready, so there is no flash of plain text.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-const navTheme: Theme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.bg,
-    card: colors.dk,
-    border: colors.border,
-    text: colors.text,
-    primary: colors.pink,
-    notification: colors.pink,
-  },
-};
+/** The navigation colours for the mode on screen (read when the mode changes, not at start-up). */
+function navThemeFor(mode: ThemeMode): Theme {
+  const base = mode === 'dark' ? DarkTheme : DefaultTheme;
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      background: colors.bg,
+      card: colors.dk,
+      border: colors.border,
+      text: colors.text,
+      primary: colors.pink,
+      notification: colors.pink,
+    },
+  };
+}
 
 /** The AXON splash always shows for at least this long when the app opens. */
 const MIN_SPLASH_MS = 1600;
@@ -41,6 +49,10 @@ export default function App() {
     Inter_700Bold,
   });
   const [minElapsed, setMinElapsed] = useState(false);
+  const [themeLoaded, setThemeLoaded] = useState(false);
+  const mode = useThemeMode();
+  // where the person was, so switching dark/light puts them back on the same screen
+  const navState = useRef<NavigationState | PartialState<NavigationState> | undefined>(undefined);
   const prefsLoaded = usePrefs((s) => s.loaded);
   const sessionReady = useSession((s) => s.ready);
 
@@ -51,6 +63,7 @@ export default function App() {
 
   useEffect(() => {
     void usePrefs.getState().load();
+    void loadThemePref().finally(() => setThemeLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -60,6 +73,15 @@ export default function App() {
 
   useOfflineSync(IS_CONFIGURED);
 
+  // tell people when a newer build is ready: once the app is open, and when they come back to it
+  useEffect(() => {
+    void useUpdate.getState().check();
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void useUpdate.getState().check();
+    });
+    return () => sub.remove();
+  }, []);
+
   const fontsDone = fontsLoaded || !!fontError;
   useEffect(() => {
     if (fontsDone) void SplashScreen.hideAsync().catch(() => undefined);
@@ -67,19 +89,26 @@ export default function App() {
 
   if (!fontsDone) return null;
 
-  const booting = !minElapsed || !prefsLoaded || (IS_CONFIGURED && !sessionReady);
+  const booting = !minElapsed || !prefsLoaded || !themeLoaded || (IS_CONFIGURED && !sessionReady);
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="light" />
+    <SafeAreaProvider key={mode}>
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       {booting ? (
         <Splash />
       ) : (
-        <NavigationContainer theme={navTheme}>
+        <NavigationContainer
+          theme={navThemeFor(mode)}
+          initialState={navState.current}
+          onStateChange={(st) => {
+            navState.current = st;
+          }}
+        >
           <RootNavigator />
         </NavigationContainer>
       )}
       <ToastHost />
+      {booting ? null : <UpdateNotice />}
     </SafeAreaProvider>
   );
 }

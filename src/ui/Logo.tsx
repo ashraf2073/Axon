@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Stop } from 'react-native-svg';
-import { colors, fonts, fs } from '../theme';
+import { colors, fonts, fs, themed } from '../theme';
 import { SLOGAN } from '../lib/content';
 import { MIN_LINE, Text } from './Text';
 
@@ -61,7 +61,7 @@ export function Wordmark({ size = 28, slogan = false }: { size?: number; slogan?
             fontFamily: fonts.head,
             fontSize: size * 0.8,
             letterSpacing: size * 0.22,
-            color: colors.white,
+            color: colors.text,
             lineHeight: Math.ceil(size * 0.8 * MIN_LINE),
           }}
         >
@@ -77,6 +77,6 @@ export function Wordmark({ size = 28, slogan = false }: { size?: number; slogan?
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-});
+}));

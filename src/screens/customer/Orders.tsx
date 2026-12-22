@@ -11,7 +11,7 @@ import { useData, useRefetchOnFocus } from '../../lib/useData';
 import type { CustomerNav } from '../../nav/types';
 import { useBiz } from '../../state/biz';
 import { useSession } from '../../state/session';
-import { colors, tint } from '../../theme';
+import { colors, tint, themed } from '../../theme';
 import type { Order, OrderStatus } from '../../types';
 import { Button } from '../../ui/Button';
 import { Badge } from '../../ui/Chips';
@@ -23,12 +23,12 @@ import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 
-const STATUS_COLOR: Record<OrderStatus, string> = {
+const STATUS_COLOR: Record<OrderStatus, string> = themed(() => ({
   placed: colors.amber,
   processing: colors.blueLight,
   complete: colors.green,
   cancelled: colors.muted,
-};
+}));
 
 const STEPS: { key: OrderStatus; label: string }[] = [
   { key: 'placed', label: 'Placed' },

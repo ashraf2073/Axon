@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { colors, fonts, tint } from '../theme';
 import { Text } from './Text';
 
-const TONES = [colors.pink, colors.blueLight, colors.green, colors.amber, colors.purple] as const;
+const tones = () => [colors.pink, colors.blueLight, colors.green, colors.amber, colors.purple];
 
 /** Up to two capital letters from a business name: "Mama Njeri Farm" gives "MN". */
 export function shopInitials(name: string | null | undefined): string {
@@ -22,7 +22,8 @@ export function shopInitials(name: string | null | undefined): string {
 export function shopTone(name: string | null | undefined): string {
   let h = 0;
   for (const ch of name ?? '') h = (h * 31 + ch.codePointAt(0)!) >>> 0;
-  return TONES[h % TONES.length];
+  const t = tones();
+  return t[h % t.length];
 }
 
 /**

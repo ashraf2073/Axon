@@ -6,7 +6,7 @@ import { friendly } from '../../lib/errors';
 import { daysBetween, formatDate } from '../../lib/format';
 import { openLink } from '../../lib/links';
 import { toast } from '../../lib/toast';
-import { colors, radius } from '../../theme';
+import { colors, radius, themed } from '../../theme';
 import type { AdminVerification } from '../../types';
 import { Button } from '../../ui/Button';
 import { Badge } from '../../ui/Chips';
@@ -16,7 +16,7 @@ import { EmptyState } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { DOC_TYPES } from '../owner/Verification';
 
-const STATUS_COLOR = { pending: colors.amber, approved: colors.green, rejected: colors.red, expired: colors.muted } as const;
+const STATUS_COLOR = themed(() => ({ pending: colors.amber, approved: colors.green, rejected: colors.red, expired: colors.muted }));
 const STATUS_LABEL = { pending: 'Waiting', approved: 'Approved', rejected: 'Declined', expired: 'No answer, declined' } as const;
 
 type Files = { photos: { path: string; url: string }[]; docs: { path: string; url: string }[] };

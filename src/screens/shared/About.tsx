@@ -20,7 +20,7 @@ export function AboutScreen({ navigation }: Props) {
       <Header title="About AXON" />
       <View style={{ alignItems: 'center', marginTop: 4, marginBottom: 22 }}>
         <Logo size={88} pulse />
-        <Text style={{ fontFamily: fonts.head, fontSize: fs(34), letterSpacing: 10, color: colors.white, marginTop: 14, marginLeft: 10 }}>
+        <Text style={{ fontFamily: fonts.head, fontSize: fs(34), letterSpacing: 10, color: colors.text, marginTop: 14, marginLeft: 10 }}>
           AXON
         </Text>
         <Text style={{ fontFamily: fonts.ui, fontSize: fs(11), letterSpacing: 3.5, color: colors.off, marginTop: 6, textTransform: 'uppercase' }}>

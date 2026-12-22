@@ -110,12 +110,15 @@ jobs:
       - name: Number this build, so a newer APK installs over an older one
         working-directory: ${{ steps.app.outputs.dir }}
         run: |
+          # Android only lets an APK install over another when its build number is higher. The
+          # number is the minutes since 1 Jan 2026, so every new build is higher than the last one,
+          # in any repository, however many times each workflow has run.
           node -e '
             const fs = require("fs");
             const j = JSON.parse(fs.readFileSync("app.json", "utf8"));
             j.expo = j.expo || {};
             j.expo.android = j.expo.android || {};
-            j.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
+            j.expo.android.versionCode = Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000);
             fs.writeFileSync("app.json", JSON.stringify(j, null, 2) + "\n");
             console.log("Android versionCode", j.expo.android.versionCode);
           '
@@ -127,6 +130,20 @@ jobs:
       - name: Build the APK
         working-directory: ${{ steps.app.outputs.dir }}/android
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Show who signed this APK
+        working-directory: ${{ steps.app.outputs.dir }}
+        run: |
+          apk="$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          fp="$("$tools/apksigner" verify --print-certs "$apk" | grep -i 'SHA-256 digest' | head -n 1 || true)"
+          {
+            echo "### Signing"
+            echo "${fp:-Signer fingerprint not available}"
+            echo ""
+            echo "An update installs over the old app only when this fingerprint is the same as the one on the app already on the phone, and the build number is higher."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$fp"
 
       - name: Keep the APK
         uses: actions/upload-artifact@v4

@@ -10,6 +10,7 @@ import { Icon, type IconName } from '../../ui/Icon';
 import { Logo } from '../../ui/Logo';
 import { Screen } from '../../ui/Screen';
 import { Text } from '../../ui/Text';
+import { ThemeToggle } from '../../ui/ThemeToggle';
 
 type Props = NativeStackScreenProps<RootParams, 'Welcome'>;
 
@@ -17,10 +18,13 @@ export function WelcomeScreen({ navigation }: Props) {
   const go = (name: 'Login' | 'Signup', role: Role) => navigation.navigate(name, { role });
   return (
     <Screen>
-      <View style={{ alignItems: 'center', marginTop: 26, marginBottom: 26 }}>
+      <View style={{ alignItems: 'flex-end', marginTop: 6 }}>
+        <ThemeToggle />
+      </View>
+      <View style={{ alignItems: 'center', marginTop: 10, marginBottom: 26 }}>
         <Logo size={84} pulse />
         <Text
-          style={{ fontFamily: fonts.head, fontSize: fs(34), letterSpacing: 10, color: colors.white, marginTop: 14, marginLeft: 10 }}
+          style={{ fontFamily: fonts.head, fontSize: fs(34), letterSpacing: 10, color: colors.text, marginTop: 14, marginLeft: 10 }}
         >
           AXON
         </Text>

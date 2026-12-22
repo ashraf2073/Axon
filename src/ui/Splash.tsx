@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { SLOGAN } from '../lib/content';
-import { colors, fonts, fs } from '../theme';
+import { colors, fonts, fs, themed } from '../theme';
 import { Logo } from './Logo';
 import { Text } from './Text';
 
@@ -34,7 +34,7 @@ export function Splash({ message }: { message?: string }) {
             fontFamily: fonts.head,
             fontSize: fs(38),
             letterSpacing: 12,
-            color: colors.white,
+            color: colors.text,
             marginTop: 18,
             marginLeft: 12,
           }}
@@ -75,7 +75,7 @@ export function Splash({ message }: { message?: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   track: {
     width: 100,
@@ -86,4 +86,4 @@ const styles = StyleSheet.create({
     marginTop: 36,
   },
   fill: { width: 50, height: 3, borderRadius: 2, backgroundColor: colors.pink },
-});
+}));

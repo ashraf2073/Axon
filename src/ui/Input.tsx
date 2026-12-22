@@ -1,6 +1,6 @@
 import React, { forwardRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
-import { colors, fonts, fs, radius } from '../theme';
+import { colors, fonts, fs, radius, themed } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
@@ -91,7 +91,7 @@ export const Input = forwardRef<React.ComponentRef<typeof TextInput>, Props>(fun
   );
 });
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   wrap: { marginBottom: 14 },
   label: { marginBottom: 6 },
   box: {
@@ -112,4 +112,4 @@ const styles = StyleSheet.create({
   },
   eye: { paddingLeft: 8 },
   msg: { marginTop: 5 },
-});
+}));

@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type ImageStyle, type StyleProp } from 'react-native';
 import { money, qty as fmtQty } from '../lib/format';
-import { colors, fonts, fs, radius, tint } from '../theme';
+import { colors, fonts, fs, radius, tint, themed } from '../theme';
 import type { Currency, Product } from '../types';
 import { Badge } from './Chips';
 import { Icon } from './Icon';
@@ -230,7 +230,7 @@ export function QtyStepper({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
@@ -295,6 +295,6 @@ const styles = StyleSheet.create({
     fontSize: fs(16),
     paddingVertical: 0,
   },
-});
+}));
 
 export const productTint = tint;

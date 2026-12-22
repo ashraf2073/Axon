@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text as RNText, type StyleProp, type TextProps, type TextStyle } from 'react-native';
-import { colors, fonts } from '../theme';
+import { colors, fonts, themed } from '../theme';
 
 export type Variant =
   | 'display'
@@ -20,7 +20,7 @@ export type Variant =
  * Every style uses Inter (see theme.ts). Headings are bold, body text is regular. Line heights stay
  * at 1.25 times the size or more so the tails of g, y and p are never cut off.
  */
-const base: Record<Variant, TextStyle> = {
+const base = themed((): Record<Variant, TextStyle> => ({
   display: { fontFamily: fonts.head, fontSize: 32, letterSpacing: -0.6, color: colors.text },
   h1: { fontFamily: fonts.head, fontSize: 26, letterSpacing: -0.4, color: colors.text },
   h2: { fontFamily: fonts.headBold, fontSize: 21, letterSpacing: -0.2, color: colors.text },
@@ -39,7 +39,7 @@ const base: Record<Variant, TextStyle> = {
   tiny: { fontFamily: fonts.ui, fontSize: 12, color: colors.muted },
   num: { fontFamily: fonts.head, fontSize: 26, letterSpacing: -0.4, color: colors.text },
   numSm: { fontFamily: fonts.headBold, fontSize: 18, letterSpacing: -0.2, color: colors.text },
-};
+}));
 
 /**
  * The shortest line, as a share of the font size, that keeps the whole letter. Inter's own line is

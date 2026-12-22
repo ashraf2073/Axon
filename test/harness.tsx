@@ -9,6 +9,7 @@ import { useOutbox } from '../src/state/outbox';
 import { usePrefs } from '../src/state/prefs';
 import { useSession } from '../src/state/session';
 import { useWishlist } from '../src/state/wishlist';
+import { setThemeMode } from '../src/theme';
 import { backend, resetBackend } from './fakeBackend';
 import { resetNet } from './mockNet';
 
@@ -19,6 +20,7 @@ export async function resetAll() {
   resetBackend();
   resetNet();
   await AsyncStorage.clear();
+  setThemeMode('dark');
   useNet.setState(useNet.getInitialState(), true);
   useOutbox.setState(useOutbox.getInitialState(), true);
   useSession.setState(useSession.getInitialState(), true);

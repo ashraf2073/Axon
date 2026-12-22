@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, fonts, fs, radius, tint } from '../theme';
+import { colors, fonts, fs, radius, tint, themed } from '../theme';
 import { Text } from './Text';
 
 export function Chip({
@@ -104,7 +104,7 @@ export function Badge({ label, color = colors.blueLight }: { label: string; colo
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   chip: {
     paddingHorizontal: 14,
     height: 34,
@@ -149,4 +149,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
   },
-});
+}));

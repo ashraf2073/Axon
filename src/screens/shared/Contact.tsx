@@ -23,7 +23,7 @@ interface Channel {
   icon?: IconName;
 }
 
-const CHANNELS: Channel[] = [
+const channels = (): Channel[] => [
   { key: 'whatsapp', label: 'WhatsApp', value: CONTACT.whatsappDisplay, url: CONTACT.whatsappUrl, color: '#25D366', brand: 'whatsapp' },
   { key: 'instagram', label: 'Instagram', value: CONTACT.instagramHandle, url: CONTACT.instagramUrl, color: '#E1306C', brand: 'instagram' },
   { key: 'phone', label: 'Phone', value: CONTACT.phoneDisplay, url: CONTACT.phoneUrl, color: colors.blueLight, icon: 'phone' },
@@ -40,7 +40,7 @@ export function ContactScreen({ navigation }: Props) {
         Something not working, or want to talk? Tap any option below and it opens straight away.
       </Text>
 
-      {CHANNELS.map((c) => (
+      {channels().map((c) => (
         <Pressable
           key={c.key}
           onPress={() => void openLink(c.url)}

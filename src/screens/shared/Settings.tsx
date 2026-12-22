@@ -16,6 +16,7 @@ import { Badge, Chip, ChipWrap } from '../../ui/Chips';
 import { MenuRow, Notice } from '../../ui/Fields';
 import { Input } from '../../ui/Input';
 import { Card, Row, SectionTitle } from '../../ui/Layout';
+import { ThemeToggle } from '../../ui/ThemeToggle';
 import { Header, Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
 import { Text } from '../../ui/Text';
@@ -149,6 +150,14 @@ export function SettingsScreen({ navigation }: Props) {
           }}
           style={{ marginTop: 12 }}
         />
+      </Card>
+
+      <SectionTitle title="Appearance" />
+      <Card style={{ alignItems: 'flex-start' }}>
+        <Text v="body" style={{ marginBottom: 10 }}>
+          Light or dark. AXON remembers your choice.
+        </Text>
+        <ThemeToggle />
       </Card>
 
       <SectionTitle title="Date format" />

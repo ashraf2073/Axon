@@ -13,7 +13,7 @@ import { useData } from '../../lib/useData';
 import type { OwnerTabParams } from '../../nav/types';
 import { useBiz } from '../../state/biz';
 import { useActiveStore, useSession } from '../../state/session';
-import { colors, radius } from '../../theme';
+import { colors, radius, themed } from '../../theme';
 import type { Currency, DateFormat, Order, OrderStatus, Product, Sale } from '../../types';
 import { Button } from '../../ui/Button';
 import { Badge, Chip, ChipRow, Segmented } from '../../ui/Chips';
@@ -31,12 +31,12 @@ import { SellSheet } from './SellSheet';
 type Seg = 'log' | 'orders' | 'customers';
 type OrderFilter = 'open' | 'complete' | 'cancelled' | 'all';
 
-const STATUS_COLOR: Record<OrderStatus, string> = {
+const STATUS_COLOR: Record<OrderStatus, string> = themed(() => ({
   placed: colors.pink,
   processing: colors.blueLight,
   complete: colors.green,
   cancelled: colors.muted,
-};
+}));
 
 export function SalesScreen() {
   const route = useRoute<RouteProp<OwnerTabParams, 'Sales'>>();

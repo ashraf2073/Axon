@@ -2,15 +2,15 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useToast } from '../lib/toast';
-import { colors, radius } from '../theme';
+import { colors, radius, themed } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
-const KIND: Record<'success' | 'error' | 'info', { color: string; icon: IconName }> = {
+const KIND = themed((): Record<'success' | 'error' | 'info', { color: string; icon: IconName }> => ({
   success: { color: colors.green, icon: 'check-circle' },
   error: { color: colors.red, icon: 'alert-circle' },
   info: { color: colors.blueLight, icon: 'info' },
-};
+}));
 
 /** Mount once at the root. Shows short messages at the top of the screen. */
 export function ToastHost() {
@@ -53,7 +53,7 @@ export function ToastHost() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   wrap: { position: 'absolute', left: 14, right: 14, zIndex: 999, elevation: 30 },
   toast: {
     flexDirection: 'row',
@@ -65,4 +65,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-});
+}));
