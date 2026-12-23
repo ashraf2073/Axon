@@ -1,13 +1,16 @@
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { CompositeNavigationProp, NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { Currency, PayMethod, Role } from '../types';
+import type { Currency, Fulfilment, PayMethod, Role } from '../types';
 
 export type RootParams = {
   // signed out
   Welcome: undefined;
   Login: { role: Role };
   Signup: { role: Role };
+  Entry: undefined;
+  ShopPick: undefined;
+  WalkIn: { storeId: string; storeName: string };
   ConfirmEmail: { role: Role; email: string };
   Reset: undefined;
   AdminGate: undefined;
@@ -27,7 +30,15 @@ export type RootParams = {
   Storefront: { storeId: string };
   ProductDetail: { productId: string };
   Checkout: undefined;
-  OrderDone: { code: string; total: number; currency: Currency; storeName: string; payMethod: PayMethod };
+  OrderDone: {
+    code: string;
+    total: number;
+    currency: Currency;
+    storeName: string;
+    payMethod: PayMethod;
+    fulfilment?: Fulfilment;
+    deliveryFee?: number;
+  };
   // both
   Settings: undefined;
   ChangePassword: undefined;

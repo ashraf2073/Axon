@@ -332,7 +332,7 @@ async function control(pathname, body) {
     await db.query(
       `insert into auth.users (id, email, encrypted_password, raw_user_meta_data)
        values ($1, $2, extensions.crypt($3, extensions.gen_salt('bf')), $4)`,
-      [id, body.email, body.password || 'secret-pass-1', JSON.stringify({ axon_role: body.role, full_name: body.name, phone: body.phone || '0700000000' })],
+      [id, body.email, body.password || 'secret-pass-1', JSON.stringify({ axon_role: body.role, full_name: body.name, phone: body.phone || '0700000000', ...(body.walkin ? { axon_walkin: 'true' } : {}) })],
     );
     return { id };
   }

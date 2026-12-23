@@ -276,6 +276,11 @@ test('the admin approves a request, the tick appears on the business, and the ow
 async function toLogin(side: 'Log in as business' | 'Log in as customer') {
   await giveConsent();
   await openApp();
+  if (side === 'Log in as customer') {
+    await fireEvent.press(await screen.findByLabelText('Continue as customer', {}, SLOW));
+    await fireEvent.press(await screen.findByLabelText('Shop online', {}, SLOW));
+    return;
+  }
   await fireEvent.press(await screen.findByLabelText(side, {}, SLOW));
 }
 

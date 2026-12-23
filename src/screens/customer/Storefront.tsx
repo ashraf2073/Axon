@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { getStore, listStoreProducts } from '../../api/customer';
 import { storeKindLabel } from '../../lib/content';
+import { deliverySummary } from '../../lib/delivery';
 import { money } from '../../lib/format';
 import { openLink } from '../../lib/links';
 import { useData } from '../../lib/useData';
@@ -111,6 +112,16 @@ export function StorefrontScreen({ navigation, route }: Props) {
                 {s.description}
               </Text>
             ) : null}
+            <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
+              <Row gap={6} style={{ marginBottom: 4 }}>
+                <Icon name="truck" size={14} color={colors.muted} />
+                <Text v="label">Delivery</Text>
+              </Row>
+              <Text v="body">
+                {deliverySummary(s, s.currency)}
+                {s.delivery_mode !== 'none' && s.delivery_note ? ` ${s.delivery_note}` : ''}
+              </Text>
+            </View>
             {s.payment_info ? (
               <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
                 <Text v="label" style={{ marginBottom: 4 }}>

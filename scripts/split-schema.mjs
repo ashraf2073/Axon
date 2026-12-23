@@ -86,4 +86,36 @@ chunks.forEach((body, k) => {
     `-- AXON database setup, part ${k + 1} of ${n}. Run the parts in order, one at a time.\n${second}\n\n${body}`,
   );
 });
+
+// Someone who already ran the parts of the previous version only needs what was added since.
+// The marker line is the first line of the newest "Version" block at the end of schema.sql.
+const UPGRADE_MARKER = '-- Version 3:';
+const at = sql.indexOf(UPGRADE_MARKER);
+if (at < 0) throw new Error(`schema.sql has no "${UPGRADE_MARKER}" block`);
+const tail = sql.slice(sql.lastIndexOf('-- ====', at));
+const up = [];
+let upCur = '';
+for (const u of units(tail)) {
+  if (upCur && upCur.length + u.length > LIMIT) {
+    up.push(upCur);
+    upCur = '';
+  }
+  upCur += u;
+}
+if (upCur.trim()) up.push(upCur);
+const upDir = path.join(root, 'supabase/upgrade');
+mkdirSync(upDir, { recursive: true });
+for (const f of readdirSync(upDir)) if (f.endsWith('.sql')) rmSync(path.join(upDir, f));
+up.forEach((body, k) => {
+  if (body.length > HARD) throw new Error(`upgrade part ${k + 1} is ${body.length} characters, over ${HARD}`);
+  const second =
+    k === up.length - 1
+      ? '-- When this last part says Success, the update is done.'
+      : '-- When this part says Success, open the next one. Do not skip any.';
+  writeFileSync(
+    path.join(upDir, `v3-part-${k + 1}-of-${up.length}.sql`),
+    `-- AXON database update (version 3), part ${k + 1} of ${up.length}. Only for a database that already has the earlier parts.\n${second}\n\n${body}`,
+  );
+});
+console.log(`wrote ${up.length} upgrade parts:`, up.map((c) => c.length).join(', '), 'characters');
 console.log(`wrote ${chunks.length} parts:`, chunks.map((c) => c.length).join(', '), 'characters');

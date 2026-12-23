@@ -366,7 +366,9 @@ function OrderCard({
         <Row gap={8}>
           <Text v="bodyMed">{o.customer_name}</Text>
           {returning ? <Badge label="Returning customer" color={colors.green} /> : null}
+          <Badge label={o.in_shop ? 'In the shop' : 'Online'} color={o.in_shop ? colors.amber : colors.blueLight} />
         </Row>
+        {o.customer_code ? <Text v="tiny">Customer ID {o.customer_code}</Text> : null}
         {o.customer_phone ? (
           <Pressable onPress={() => void openLink(`tel:${o.customer_phone}`)} accessibilityRole="link" hitSlop={6}>
             <Row gap={6}>
@@ -394,6 +396,18 @@ function OrderCard({
             <Text v="bold">{money(it.price * it.qty, o.currency)}</Text>
           </Row>
         ))}
+        {o.fulfilment === 'delivery' ? (
+          <View style={{ marginTop: 4, marginBottom: 4 }}>
+            <Row gap={6}>
+              <Icon name="truck" size={14} color={colors.amber} />
+              <Text v="bodyMed" color={colors.amber}>
+                Deliver to
+              </Text>
+            </Row>
+            <Text v="small">{o.delivery_address}</Text>
+            {Number(o.delivery_fee) > 0 ? <Text v="tiny">Delivery fee {money(o.delivery_fee, o.currency)} is part of the total.</Text> : null}
+          </View>
+        ) : null}
         <Row justify="space-between" style={{ marginTop: 4 }}>
           <Text v="small">Pay by {payLabel(o.pay_method)}</Text>
           <Text v="numSm" color={colors.green}>

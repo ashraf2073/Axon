@@ -4,7 +4,7 @@
 //   action "decided"    the admin (passcode) asks for the approved or declined email; the photos are then deleted
 //   action "files"      the admin (passcode) asks for short-lived links to a waiting request's photos
 //
-// Deploy it with the "Deploy verify function" workflow (GitHub > Actions). It needs these GitHub secrets:
+// Deploy it with the "Deploy functions" workflow (GitHub > Actions). It needs these GitHub secrets:
 //   GMAIL_ADDRESS       the Gmail address that sends the emails
 //   GMAIL_APP_PASSWORD  a Google App Password for that address (not the normal password)
 //   SMTP_SENDER_NAME    optional, the name people see, default "AXON"

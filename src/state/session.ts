@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { claimRole, confirmSignupCode, passwordLogin } from '../api/account';
+import { claimRole, confirmSignupCode, enterShop as enterShopApi, passwordLogin } from '../api/account';
 import { signInWithProvider, type SocialProvider } from '../api/oauth';
 import { listMyStores } from '../api/owner';
 import { clearCache } from '../lib/cache';
@@ -14,6 +14,18 @@ import { useWishlist } from './wishlist';
 
 const activeKey = (uid: string) => `axon.activeStore.${uid}`;
 const SNAPSHOT_KEY = 'axon.account.v1';
+const WALKIN_KEY = 'axon.walkin.last.v1';
+
+/** The name and number last used to enter a shop on this phone, so the next visit starts filled in. */
+export async function lastWalkin(): Promise<{ name: string; phone: string } | null> {
+  try {
+    const raw = await AsyncStorage.getItem(WALKIN_KEY);
+    const v = raw ? (JSON.parse(raw) as { name?: string; phone?: string }) : null;
+    return v && typeof v.name === 'string' && typeof v.phone === 'string' ? { name: v.name, phone: v.phone } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** A copy of who is logged in and their businesses, so the app can open without a connection. */
 interface Snapshot {
@@ -48,6 +60,8 @@ interface SessionState {
   stores: Store[];
   activeStoreId: string | null;
   pendingRole: Role | null;
+  /** the shop a customer said they are standing in; the app opens it once, then forgets it */
+  entryStoreId: string | null;
   /** true while a forgotten password is being reset, so the app does not open the account halfway */
   recovering: boolean;
   /** true when the account on screen is the saved copy because there is no connection */
@@ -58,6 +72,9 @@ interface SessionState {
   signIn: (role: Role, email: string, password: string) => Promise<void>;
   /** Sign in (or sign up) with TriBridge. Returns false when the person closed the page. */
   signInWithProvider: (role: Role, provider: SocialProvider) => Promise<boolean>;
+  /** A customer in a shop: a name, a phone number and a password. Opens that shop's page afterwards. */
+  enterShop: (input: { storeId: string; name: string; phone: string; password: string }) => Promise<{ isNew: boolean; name: string; code: string }>;
+  clearEntryStore: () => void;
   /** Confirms a new account with the code from its email, which also logs the person in. */
   confirmSignup: (role: Role, email: string, code: string) => Promise<void>;
   /** 'local' ends the login on this phone only; 'global' (the default) ends it on every device. */
@@ -90,6 +107,7 @@ export const useSession = create<SessionState>((set, get) => {
     stores: [],
     activeStoreId: null,
     pendingRole: null,
+    entryStoreId: null,
     recovering: false,
     fromCache: false,
 
@@ -240,6 +258,21 @@ export const useSession = create<SessionState>((set, get) => {
       }
     },
 
+    enterShop: async ({ storeId, name, phone, password }) => {
+      set({ pendingRole: 'customer' });
+      try {
+        const out = await enterShopApi({ name, phone, password });
+        void AsyncStorage.setItem(WALKIN_KEY, JSON.stringify({ name: name.trim(), phone: phone.trim() })).catch(() => undefined);
+        set({ entryStoreId: storeId });
+        await get().loadAccount({ force: true });
+        return out;
+      } finally {
+        set({ pendingRole: null });
+      }
+    },
+
+    clearEntryStore: () => set({ entryStoreId: null }),
+
     confirmSignup: async (role, email, code) => {
       set({ pendingRole: role });
       try {
@@ -271,6 +304,7 @@ export const useSession = create<SessionState>((set, get) => {
         profile: null,
         stores: [],
         activeStoreId: null,
+        entryStoreId: null,
         fromCache: false,
       });
     },

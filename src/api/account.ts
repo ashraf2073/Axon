@@ -1,4 +1,4 @@
-import { IMAGE_BUCKET, VERIFY_BUCKET } from '../config';
+import { IMAGE_BUCKET, VERIFY_BUCKET, WALKIN_FUNCTION } from '../config';
 import {
   AppError,
   EmailNotConfirmed,
@@ -8,7 +8,7 @@ import {
   isEmailNotConfirmed,
   isReauthNeeded,
 } from '../lib/errors';
-import { callVerifyFunction } from '../lib/edge';
+import { callFunction, callVerifyFunction } from '../lib/edge';
 import { supabase } from '../lib/supabase';
 import type { Feedback, FeedbackPriority, FeedbackType, Profile, Role } from '../types';
 
@@ -43,6 +43,27 @@ export async function passwordLogin(email: string, password: string): Promise<vo
     if (isEmailNotConfirmed(error)) throw new EmailNotConfirmed(friendly(error));
     throw new AppError(friendly(error));
   }
+}
+
+/**
+ * Signs a customer in while they are standing in a shop: a name, a phone number and a password.
+ * The phone number is who they are, so the same number always reaches the same account. The server
+ * answers with a one-time key and this turns it into a normal login on this phone.
+ */
+export async function enterShop(input: {
+  name: string;
+  phone: string;
+  password: string;
+}): Promise<{ isNew: boolean; name: string; code: string }> {
+  const out = await callFunction<{ token_hash: string; is_new: boolean; name: string; customer_code: string }>(WALKIN_FUNCTION, {
+    action: 'enter',
+    name: input.name,
+    phone: input.phone,
+    password: input.password,
+  });
+  const { error } = await supabase.auth.verifyOtp({ token_hash: out.token_hash, type: 'magiclink' });
+  if (error) throw new AppError(friendly(error));
+  return { isNew: out.is_new, name: out.name, code: out.customer_code };
 }
 
 // ---- confirm a new account with a code sent by email ----------------------------------------

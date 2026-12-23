@@ -1,6 +1,7 @@
-# Puts the AXON email function (supabase/functions/axon-verify) into your Supabase project.
-# It sends the verified-tick emails (request received, approved, declined) through your Gmail,
-# and lets the admin see the photos and documents of a request.
+# Puts the AXON helper functions (everything in supabase/functions) into your Supabase project:
+#   axon-verify  sends the verified-tick emails through your Gmail and lets the admin see a request's photos
+#   axon-walkin  signs customers in when they are standing in a shop (name, phone number, password)
+#   axon-push    sends the phone alert when a chat message arrives (needs the FIREBASE_SERVICE_ACCOUNT secret)
 #
 # One time:
 #   1. Google account > Security > 2-Step Verification (must be on) > App passwords > make one for "AXON".
@@ -11,9 +12,9 @@
 #        SUPABASE_URL            already there for the APK build
 #        SUPABASE_ACCESS_TOKEN   already there if you ran "AXON email setup"
 #      (If you ran "AXON email setup" with GMAIL_ADDRESS and GMAIL_APP_PASSWORD, they are already there.)
-#   3. Actions tab > "Deploy verify function" > Run workflow.
+#   3. Actions tab > "Deploy functions" > Run workflow.
 # Run it again after the function or the secrets change.
-name: Deploy verify function
+name: Deploy functions
 
 on:
   workflow_dispatch:
@@ -28,6 +29,7 @@ jobs:
       GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       SMTP_SENDER_NAME: ${{ secrets.SMTP_SENDER_NAME }}
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +46,7 @@ jobs:
           [ -z "$GMAIL_ADDRESS" ] && missing="$missing GMAIL_ADDRESS"
           [ -z "$GMAIL_APP_PASSWORD" ] && missing="$missing GMAIL_APP_PASSWORD"
           if [ -n "$missing" ]; then
-            echo "Add these secrets first (Settings > Secrets and variables > Actions):$missing. The steps are at the top of .github/workflows/deploy-verify-function.yml."
+            echo "Add these secrets first (Settings > Secrets and variables > Actions):$missing. The steps are at the top of .github/workflows/deploy-functions.yml."
             exit 1
           fi
 
@@ -58,32 +60,46 @@ jobs:
         with:
           version: latest
 
-      - name: Deploy the function
-        run: supabase functions deploy axon-verify --project-ref "$PROJECT_REF" --no-verify-jwt
+      - name: Deploy the functions
+        run: |
+          set -eu
+          for dir in supabase/functions/*/; do
+            name=$(basename "$dir")
+            echo "Deploying $name"
+            supabase functions deploy "$name" --project-ref "$PROJECT_REF" --no-verify-jwt
+          done
 
-      - name: Save the email settings
+      - name: Save the settings the functions read
         run: |
           set -eu
           supabase secrets set "GMAIL_ADDRESS=$GMAIL_ADDRESS" "GMAIL_APP_PASSWORD=$GMAIL_APP_PASSWORD" --project-ref "$PROJECT_REF"
           if [ -n "$SMTP_SENDER_NAME" ]; then
             supabase secrets set "SMTP_SENDER_NAME=$SMTP_SENDER_NAME" --project-ref "$PROJECT_REF"
           fi
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            supabase secrets set "FIREBASE_SERVICE_ACCOUNT=$FIREBASE_SERVICE_ACCOUNT" --project-ref "$PROJECT_REF"
+          fi
 
-      - name: Check the function is alive
+      - name: Check each function is alive
         run: |
           set -eu
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/axon-verify" \
-            -H 'Content-Type: application/json' -d '{"action":"ping"}')
-          # 400 means the function answered ("Unknown request"); 404 means it is not there
-          if [ "$code" != "400" ]; then
-            echo "The function did not answer as expected (HTTP $code)."
-            exit 1
-          fi
+          for dir in supabase/functions/*/; do
+            name=$(basename "$dir")
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/$name" \
+              -H 'Content-Type: application/json' -d '{"action":"ping"}')
+            # 400 means the function answered ("Unknown action"); 404 means it is not there
+            if [ "$code" != "400" ]; then
+              echo "$name did not answer as expected (HTTP $code)."
+              exit 1
+            fi
+            echo "$name is alive"
+          done
 
       - name: Done
         run: |
           {
-            echo "### Verify function is live"
-            echo "The email function was deployed to project \`$PROJECT_REF\`."
-            echo "Test it in the app: ask for a verified tick with a test business, then approve it in the admin panel."
+            echo "### Functions are live"
+            echo "Deployed to project \`$PROJECT_REF\`: $(ls supabase/functions | tr '\n' ' ')"
+            echo "Test the tick: ask for a verified tick with a test business, then approve it in the admin panel."
+            echo "Test in-shop sign-in: log out, choose Customer, then In the shop."
           } >> "$GITHUB_STEP_SUMMARY"

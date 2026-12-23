@@ -160,7 +160,7 @@ import type { Order } from '../src/types';
 
 const order = (over: Partial<Order>): Order => ({
   id: 'o', code: 'ORD', store_id: 's', customer_id: 'c1', customer_name: 'Casey', customer_phone: '0700', pay_method: 'cash',
-  notes: '', total: 100, currency: 'KES', status: 'complete', payment_status: 'approved', payment_approved_at: null, created_at: '2026-10-01T10:00:00Z', updated_at: '', ...over,
+  notes: '', total: 100, currency: 'KES', status: 'complete', payment_status: 'approved', payment_approved_at: null, fulfilment: 'pickup', delivery_address: '', delivery_fee: 0, customer_code: '', in_shop: false, created_at: '2026-10-01T10:00:00Z', updated_at: '', ...over,
 });
 
 test('customers are told apart by account, so a returning one is recognised', () => {

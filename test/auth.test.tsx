@@ -13,6 +13,12 @@ const type = async (placeholder: string, text: string, index = 0) =>
 async function toLogin(button: 'Log in as business' | 'Log in as customer') {
   await giveConsent();
   await openApp();
+  if (button === 'Log in as customer') {
+    // customers are first asked whether they are in a shop or shopping online
+    await fireEvent.press(await screen.findByLabelText('Continue as customer', {}, SLOW));
+    await fireEvent.press(await screen.findByLabelText('Shop online', {}, SLOW));
+    return;
+  }
   await fireEvent.press(await screen.findByLabelText(button, {}, SLOW));
 }
 

@@ -1,4 +1,4 @@
--- AXON database setup, part 3 of 8. Run the parts in order, one at a time.
+-- AXON database setup, part 3 of 10. Run the parts in order, one at a time.
 -- When this part says Success, open the next one. Do not skip any.
 
 
@@ -152,7 +152,7 @@ begin
 
     if v_prod.track_stock then
       if v_prod.stock < v_qty then
-        raise exception '% does not have enough in stock. Please lower the amount or remove it.', v_prod.name;
+        raise exception '% has only % % left', v_prod.name, trim_scale(v_prod.stock)::text, v_prod.unit;
       end if;
       update public.axon_products set stock = stock - v_qty where id = v_prod.id;
     end if;

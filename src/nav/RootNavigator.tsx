@@ -3,9 +3,12 @@ import React from 'react';
 import { IS_CONFIGURED } from '../config';
 import { AccountErrorScreen, ConsentScreen, ProfileMissingScreen, SetupRequiredScreen } from '../screens/auth/Gates';
 import { ConfirmEmailScreen } from '../screens/auth/ConfirmEmail';
+import { EntryScreen } from '../screens/auth/Entry';
 import { LoginScreen } from '../screens/auth/Login';
 import { ResetScreen } from '../screens/auth/Reset';
+import { ShopPickScreen } from '../screens/auth/ShopPick';
 import { SignupScreen } from '../screens/auth/Signup';
+import { WalkInScreen } from '../screens/auth/WalkIn';
 import { WelcomeScreen } from '../screens/auth/Welcome';
 import { CustomerTabs } from '../screens/customer/CustomerTabs';
 import { CheckoutScreen } from '../screens/customer/Checkout';
@@ -120,6 +123,9 @@ export function RootNavigator() {
           <Stack.Screen name="Welcome" component={WelcomeScreen} />
           <Stack.Screen name="Login" component={LoginScreen} />
           <Stack.Screen name="Signup" component={SignupScreen} />
+          <Stack.Screen name="Entry" component={EntryScreen} />
+          <Stack.Screen name="ShopPick" component={ShopPickScreen} />
+          <Stack.Screen name="WalkIn" component={WalkInScreen} />
           <Stack.Screen name="ConfirmEmail" component={ConfirmEmailScreen} />
           <Stack.Screen name="Reset" component={ResetScreen} />
           {infoScreens()}

@@ -1,5 +1,5 @@
--- AXON database setup, part 8 of 8. Run the parts in order, one at a time.
--- When this last part says Success, the database is ready.
+-- AXON database setup, part 8 of 10. Run the parts in order, one at a time.
+-- When this part says Success, open the next one. Do not skip any.
 
 
 -- Admin side. The passcode is checked (and wrong guesses are locked out) by axon_admin itself.
@@ -132,3 +132,66 @@ to authenticated;
 
 -- Signed-out screens: the admin door again (it checks the passcode itself).
 grant execute on function public.axon_admin_verify(text, text, jsonb) to anon, authenticated;
+
+-- =====================================================================
+-- Version 3: customers who are in the shop, how delivery works, and
+-- the order details that go with both.
+-- =====================================================================
+
+-- Every customer gets a short ID of their own (C-7K2M9Q). It is shown on their dashboard and on
+-- their orders so the shop can tell two people with the same name apart. It never repeats.
+alter table public.axon_profiles add column if not exists customer_code text;
+alter table public.axon_profiles add column if not exists walkin boolean not null default false;
+create unique index if not exists axon_profiles_customer_code_key
+  on public.axon_profiles (customer_code) where customer_code is not null;
+
+create or replace function public.axon_customer_code() returns text
+language plpgsql volatile set search_path = public, pg_temp as $$
+declare v text;
+begin
+  loop
+    v := public.axon_code('C', 6);
+    exit when not exists (select 1 from public.axon_profiles where customer_code = v);
+  end loop;
+  return v;
+end $$;
+
+-- The profile row made at sign-up: now with the customer ID, and a flag for people who joined in
+-- the shop (they only gave a name, a phone number and a password).
+create or replace function public.axon_new_user() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_role text := case when new.raw_user_meta_data ->> 'axon_role' = 'owner' then 'owner' else 'customer' end;
+begin
+  insert into public.axon_profiles (id, role, full_name, phone, email, walkin, customer_code)
+  values (
+    new.id,
+    v_role,
+    left(coalesce(nullif(new.raw_user_meta_data ->> 'full_name', ''), new.raw_user_meta_data ->> 'name', ''), 80),
+    left(coalesce(new.raw_user_meta_data ->> 'phone', ''), 30),
+    lower(coalesce(new.email, '')),
+    v_role = 'customer' and coalesce(new.raw_user_meta_data ->> 'axon_walkin', '') = 'true',
+    case when v_role = 'customer' then public.axon_customer_code() end
+  )
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+-- Customers who were here before this update get their ID too.
+update public.axon_profiles set customer_code = public.axon_customer_code()
+ where role = 'customer' and customer_code is null;
+
+-- People who joined in the shop. The phone number (digits only, with the country code) is who they
+-- are, and the table is closed to the app: only the axon-walkin function reads or writes it. The
+-- password is stored as a hash. Five wrong tries lock that number for 15 minutes.
+create table if not exists public.axon_walkins (
+  phone text primary key check (phone ~ '^[0-9]{9,15}$'),
+  user_id uuid not null unique references auth.users (id) on delete cascade,
+  pin_hash text not null,
+  failed int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz
+);
+alter table public.axon_walkins enable row level security;
+revoke all on public.axon_walkins from public, anon, authenticated;

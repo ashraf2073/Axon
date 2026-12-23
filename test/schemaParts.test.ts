@@ -20,3 +20,21 @@ test('the parts add up to schema.sql, and each is small enough to paste', () => 
   expect(body).toBe(whole);
   files.forEach((f, i) => expect(f).toBe(`part-${i + 1}-of-${files.length}.sql`));
 });
+
+test('the update files hold exactly what version 3 added, so an existing database needs only them', () => {
+  const whole = readFileSync(path.join(root, 'schema.sql'), 'utf8');
+  const dir = path.join(root, 'upgrade');
+  const ups = readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort((a, b) => Number(a.split('-')[2]) - Number(b.split('-')[2]));
+  expect(ups.length).toBeGreaterThan(0);
+  const bodies = ups.map((f) => readFileSync(path.join(dir, f), 'utf8'));
+  bodies.forEach((b) => expect(b.length).toBeLessThan(15000));
+  const body = bodies.map((b) => b.split('\n').slice(3).join('\n')).join('');
+  expect(body.startsWith('-- ====')).toBe(true);
+  expect(whole.endsWith(body)).toBe(true);
+  expect(body).toContain('-- Version 3:');
+  // nothing before version 3 is repeated in the update
+  expect(body).not.toContain('create table if not exists public.axon_stores');
+  ups.forEach((f, i) => expect(f).toBe(`v3-part-${i + 1}-of-${ups.length}.sql`));
+});

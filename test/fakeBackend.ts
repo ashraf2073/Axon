@@ -51,6 +51,10 @@ export const backend = {
   session: null as FakeSession | null,
   listeners: new Set<(event: string, s: FakeSession | null) => void>(),
   accounts: [] as Account[],
+  /** people who joined in a shop: phone number (digits) to their account and password */
+  walkins: {} as Record<string, { id: string; password: string; failed: number; lockedUntil: number }>,
+  /** the in-shop sign-in helper is down */
+  walkinDown: false,
   profiles: [] as Profile[],
   stores: [] as Store[],
   products: [] as Product[],
@@ -125,6 +129,8 @@ export function resetBackend() {
   backend.social = { people: { tribridge: null }, error: '' };
   backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
+  backend.walkins = {};
+  backend.walkinDown = false;
   backend.resetCodes = {};
   backend.requireConfirm = false;
   backend.unconfirmed = [];
@@ -158,6 +164,8 @@ export function addAccount(opts: {
     date_format: 'DD/MM/YYYY',
     consent_at: null,
     consent_contact: false,
+    customer_code: opts.role === 'customer' ? `C-${String(backend.profiles.length + 1).padStart(6, '0')}` : undefined,
+    walkin: false,
   };
   backend.profiles.push(profile);
   return profile;
@@ -181,6 +189,10 @@ export function addStore(ownerId: string, over: Partial<Store> = {}): Store {
     located_at: null,
     verified: false,
     verified_at: null,
+    delivery_mode: 'none',
+    delivery_fee: 0,
+    delivery_free_over: 0,
+    delivery_note: '',
     created_at: NOW(),
     ...over,
   };

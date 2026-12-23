@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { getStore, placeOrder } from '../../api/customer';
 import { PAY_METHODS } from '../../lib/content';
+import { deliveryFee, deliverySummary, deliversAtAll } from '../../lib/delivery';
 import { friendly } from '../../lib/errors';
 import { money, num } from '../../lib/format';
 import { openLink } from '../../lib/links';
@@ -12,7 +13,7 @@ import { useBiz } from '../../state/biz';
 import { cartTotal, useCart } from '../../state/cart';
 import { useSession } from '../../state/session';
 import { colors, radius, tint } from '../../theme';
-import type { PayMethod } from '../../types';
+import type { Fulfilment, PayMethod } from '../../types';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Fields';
 import { Icon } from '../../ui/Icon';
@@ -38,6 +39,8 @@ export function CheckoutScreen({ navigation }: Props) {
   const [phone, setPhone] = useState(profile?.phone ?? '');
   const [method, setMethod] = useState<PayMethod>('mpesa');
   const [notes, setNotes] = useState('');
+  const [fulfilment, setFulfilment] = useState<Fulfilment>('pickup');
+  const [address, setAddress] = useState('');
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +55,15 @@ export function CheckoutScreen({ navigation }: Props) {
   }
 
   const cur = cartStore.currency;
+  // a customer standing in the shop always collects; delivery is for online customers of a business that delivers
+  const walkin = !!profile?.walkin;
+  const shop = store.data;
+  const canDeliver = !walkin && deliversAtAll(shop);
+  const delivering = canDeliver && fulfilment === 'delivery';
+  const fee = delivering && shop ? deliveryFee(shop, total) : 0;
+  const payable = Math.round((total + fee) * 100) / 100;
   const errs = {
+    address: delivering && address.trim().length < 5 ? 'Enter where the order should be delivered.' : null,
     name: name.trim().length < 2 ? 'Enter your name.' : null,
     phone: phone.replace(/\D/g, '').length < 7 ? 'Enter a phone number the store can reach.' : null,
   };
@@ -71,6 +82,8 @@ export function CheckoutScreen({ navigation }: Props) {
         name: name.trim(),
         phone: phone.trim(),
         notes: notes.trim(),
+        fulfilment: delivering ? 'delivery' : 'pickup',
+        address: delivering ? address.trim() : '',
       });
       clear();
       bump();
@@ -80,6 +93,8 @@ export function CheckoutScreen({ navigation }: Props) {
         currency: order.currency,
         storeName: cartStore.name,
         payMethod: method,
+        fulfilment: order.fulfilment,
+        deliveryFee: Number(order.delivery_fee) || 0,
       });
     } catch (e) {
       setError(friendly(e));
@@ -96,11 +111,19 @@ export function CheckoutScreen({ navigation }: Props) {
             <View>
               <Text v="body">Total to pay</Text>
               <Text v="tiny" color={colors.green}>
-                No extra fees
+                {!delivering
+                  ? 'No extra fees'
+                  : shop?.delivery_mode === 'paid'
+                    ? fee > 0
+                      ? `Includes ${money(fee, cur)} delivery`
+                      : 'Delivery is free on this order'
+                    : shop?.delivery_mode === 'arrange'
+                      ? 'Delivery price is agreed after you order'
+                      : 'Free delivery'}
               </Text>
             </View>
             <Text v="num" color={colors.pinkLight}>
-              {money(total, cur)}
+              {money(payable, cur)}
             </Text>
           </Row>
           <Button title="Place order" icon="check" onPress={submit} loading={busy} />
@@ -128,6 +151,59 @@ export function CheckoutScreen({ navigation }: Props) {
         error={touched ? errs.phone : null}
         hint="The store calls or messages this number about your order."
       />
+
+      {canDeliver && shop ? (
+        <>
+          <SectionTitle title="Pickup or delivery" />
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+            {(['pickup', 'delivery'] as const).map((f) => {
+              const on = fulfilment === f;
+              return (
+                <Pressable
+                  key={f}
+                  onPress={() => setFulfilment(f)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={f === 'pickup' ? 'I will collect' : 'Deliver to me'}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    height: 46,
+                    borderRadius: radius.md,
+                    borderWidth: 1.5,
+                    borderColor: on ? colors.pink : colors.border2,
+                    backgroundColor: on ? tint(colors.pink, 0.12) : colors.dk,
+                  }}
+                >
+                  <Icon name={f === 'pickup' ? 'shopping-bag' : 'truck'} size={17} color={on ? colors.pink : colors.muted} />
+                  <Text v="bodyMed" color={on ? colors.text : colors.off}>
+                    {f === 'pickup' ? 'I will collect' : 'Deliver to me'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text v="small" style={{ marginBottom: 10 }}>
+            {deliverySummary(shop, cur)}
+            {shop.delivery_note ? ` ${shop.delivery_note}` : ''}
+          </Text>
+          {delivering ? (
+            <Input
+              label="Delivery address"
+              icon="map-pin"
+              value={address}
+              onChangeText={setAddress}
+              multiline
+              maxLength={300}
+              placeholder="Town, estate, street, house, and a landmark"
+              error={touched ? errs.address : null}
+            />
+          ) : null}
+        </>
+      ) : null}
 
       <SectionTitle title="Payment method" />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -187,7 +263,7 @@ export function CheckoutScreen({ navigation }: Props) {
         onChangeText={setNotes}
         multiline
         maxLength={500}
-        placeholder="Pickup time, delivery place, anything the store should know"
+        placeholder="Pickup time, anything the store should know"
       />
 
       <SectionTitle title="Order summary" />
@@ -206,10 +282,18 @@ export function CheckoutScreen({ navigation }: Props) {
             <Text v="bold">{money(Math.round(i.price * i.qty * 100) / 100, cur)}</Text>
           </Row>
         ))}
+        {delivering ? (
+          <Row justify="space-between" style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
+            <Text v="body">Delivery</Text>
+            <Text v="bold">
+              {shop?.delivery_mode === 'arrange' ? 'Agreed in chat' : fee > 0 ? money(fee, cur) : 'Free'}
+            </Text>
+          </Row>
+        ) : null}
         <Row justify="space-between" style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
           <Text v="h3">Total</Text>
           <Text v="num" color={colors.pinkLight}>
-            {money(total, cur)}
+            {money(payable, cur)}
           </Text>
         </Row>
       </Card>

@@ -5,6 +5,7 @@
  * the type-check of the test folder fails and the double is updated with it.
  */
 import { AppError, EmailNotConfirmed, ReauthNeeded } from '../src/lib/errors';
+import { normalizePhone } from '../supabase/functions/axon-walkin/walkin';
 import { toDateKey } from '../src/lib/format';
 import type * as AccountReal from '../src/api/account';
 import type * as CustomerReal from '../src/api/customer';
@@ -186,6 +187,52 @@ export const accountApi: typeof AccountReal = guard({
     }
     backend.session = { user: { id: acc.id, email: acc.email } };
     emitAuth('SIGNED_IN');
+  },
+  enterShop: async (input) => {
+    if (backend.walkinDown) throw new AppError('A helper on the server is not switched on yet. The Axon admin needs to run "Deploy functions" in GitHub, Actions.');
+    const phone = normalizePhone(input.phone);
+    if (!phone) throw new AppError('Enter your phone number, for example 0712 345 678.');
+    if (input.name.trim().length < 2) throw new AppError('Enter your name.');
+    if (input.password.length < 6) throw new AppError('Your password needs at least 6 characters.');
+    const known = backend.walkins[phone];
+    if (known) {
+      if (known.lockedUntil > Date.now()) throw new AppError('Too many wrong tries for this number. Try again in 15 minutes.');
+      if (known.password !== input.password) {
+        known.failed += 1;
+        if (known.failed >= 5) {
+          known.failed = 0;
+          known.lockedUntil = Date.now() + 15 * 60000;
+          throw new AppError('Too many wrong tries for this number. Try again in 15 minutes.');
+        }
+        const left = 5 - known.failed;
+        throw new AppError(`That password does not match this phone number. ${left} ${left === 1 ? 'try' : 'tries'} left.`);
+      }
+      known.failed = 0;
+      const profile = need(backend.profiles.find((p) => p.id === known.id), 'Account missing');
+      backend.session = { user: { id: profile.id, email: profile.email } };
+      emitAuth('SIGNED_IN');
+      return { isNew: false, name: profile.full_name, code: profile.customer_code ?? '' };
+    }
+    const id = nextId('customer');
+    const email = `w${phone}@walkin.test`;
+    backend.accounts.push({ id, email, password: `walkin-${input.password}` });
+    backend.walkins[phone] = { id, password: input.password, failed: 0, lockedUntil: 0 };
+    const profile = {
+      id,
+      role: 'customer' as const,
+      full_name: input.name.trim(),
+      phone,
+      email,
+      date_format: 'DD/MM/YYYY' as const,
+      consent_at: null,
+      consent_contact: false,
+      customer_code: `C-${String(backend.profiles.length + 1).padStart(6, '0')}`,
+      walkin: true,
+    };
+    backend.profiles.push(profile);
+    backend.session = { user: { id, email } };
+    emitAuth('SIGNED_IN');
+    return { isNew: true, name: profile.full_name, code: profile.customer_code };
   },
   changePassword: async (pw, code) => {
     if (backend.requireReauth) {
@@ -424,6 +471,10 @@ export const ownerApi: typeof OwnerReal = guard({
       located_at: null,
       verified: false,
       verified_at: null,
+      delivery_mode: 'none',
+      delivery_fee: 0,
+      delivery_free_over: 0,
+      delivery_note: '',
       created_at: NOW(),
       ...input,
     } as any;
@@ -632,6 +683,18 @@ const storeBrief = (storeId: string) => {
 };
 
 export const customerApi: typeof CustomerReal = guard({
+  pickShops: async (q, pos) => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const dist = (s: { lat: number | null; lng: number | null }) =>
+      pos && s.lat !== null && s.lng !== null
+        ? Math.round(km(pos.lat, pos.lng, s.lat, s.lng) * 100) / 100
+        : null;
+    return backend.stores
+      .filter((s) => words.every((w) => s.name.toLowerCase().includes(w) || s.location.toLowerCase().includes(w) || s.code.toLowerCase() === w))
+      .map((s) => ({ id: s.id, name: s.name, kind: s.kind, code: s.code, location: s.location, logo_url: s.logo_url, verified: s.verified, distance_km: dist(s) }))
+      .sort((a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9) || a.name.localeCompare(b.name))
+      .slice(0, 30);
+  },
   searchStores: async (q) => {
     const c = q.trim().toLowerCase();
     return backend.stores
@@ -691,6 +754,13 @@ export const customerApi: typeof CustomerReal = guard({
     if (input.phone.trim().length < 7) throw new AppError('Enter a valid phone number');
     if (!input.items.length) throw new AppError('Your cart is empty');
     const store = need(backend.stores.find((s) => s.id === input.storeId), 'Store not found');
+    const walkin = profile.walkin === true;
+    const fulfilment = walkin ? 'pickup' : (input.fulfilment ?? 'pickup');
+    const address = (input.address ?? '').trim();
+    if (fulfilment === 'delivery') {
+      if (store.delivery_mode === 'none') throw new AppError('This business does not deliver. Please collect your order from the shop.');
+      if (address.length < 5) throw new AppError('Enter the place to deliver to');
+    }
     const order: Order = {
       id: nextId('order'),
       code: code('ORD'),
@@ -705,6 +775,11 @@ export const customerApi: typeof CustomerReal = guard({
       status: 'placed',
       payment_status: 'awaiting',
       payment_approved_at: null,
+      fulfilment,
+      delivery_address: fulfilment === 'delivery' ? address : '',
+      delivery_fee: 0,
+      customer_code: profile.customer_code ?? '',
+      in_shop: walkin,
       created_at: NOW(),
       updated_at: NOW(),
       items: [],
@@ -718,8 +793,13 @@ export const customerApi: typeof CustomerReal = guard({
       items.push({ id: nextId('oi'), order_id: order.id, product_id: p.id, name: p.name, unit: p.unit, image_url: p.image_url, price: p.price, qty: line.qty });
       total += round2(p.price * line.qty);
     }
+    let fee = 0;
+    if (fulfilment === 'delivery' && store.delivery_mode === 'paid') {
+      fee = store.delivery_free_over > 0 && total >= store.delivery_free_over ? 0 : store.delivery_fee;
+    }
     order.items = items;
-    order.total = round2(total);
+    order.delivery_fee = fee;
+    order.total = round2(total + fee);
     backend.orders.push(order);
     return { ...order };
   },

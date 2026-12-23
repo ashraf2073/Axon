@@ -152,6 +152,16 @@ export function OrdersScreen() {
                 </Row>
               </View>
 
+              {o.fulfilment === 'delivery' ? (
+                <Row gap={6} style={{ marginTop: 10 }}>
+                  <Icon name="truck" size={14} color={colors.amber} />
+                  <Text v="small" style={{ flex: 1 }}>
+                    Delivery to {o.delivery_address}
+                    {Number(o.delivery_fee) > 0 ? `, fee ${money(o.delivery_fee, o.currency)}` : ''}
+                  </Text>
+                </Row>
+              ) : null}
+
               {o.store?.phone ? (
                 <Pressable
                   onPress={() => void openLink(`tel:${o.store!.phone}`)}

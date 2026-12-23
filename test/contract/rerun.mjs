@@ -52,6 +52,45 @@ try {
   pinRefused = /axon_stores_geo_check/.test(String(e));
 }
 if (!pinRefused) throw new Error('a one-sided pin was accepted after the re-run');
+
+// A project that already has everything before version 3 runs only the update files. Its customers,
+// shops and orders must come through untouched, and the customers must get their IDs.
+const old = new PGlite({ extensions: { pgcrypto } });
+await old.exec(read('test/contract/stubs.sql'));
+const whole = read('supabase/schema.sql');
+const upDir = path.join(root, 'supabase/upgrade');
+const ups = readdirSync(upDir)
+  .filter((f) => f.endsWith('.sql'))
+  .sort((a, b) => Number(a.split('-')[2]) - Number(b.split('-')[2]));
+const tailAt = whole.lastIndexOf('-- ====', whole.indexOf('-- Version 3:'));
+await old.exec(whole.slice(0, tailAt));
+await old.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-4000-8000-000000000001', 'o@x.test', '{"axon_role":"owner","full_name":"O"}'),
+  ('00000000-0000-4000-8000-000000000002', 'c@x.test', '{"axon_role":"customer","full_name":"Old Customer"}'),
+  ('00000000-0000-4000-8000-000000000003', 'd@x.test', '{"axon_role":"customer","full_name":"Other Customer"}')`);
+await old.exec(`insert into axon_stores (id, owner_id, name, kind) values
+  ('00000000-0000-4000-8000-0000000000aa', '00000000-0000-4000-8000-000000000001', 'Old Shop', 'shop')`);
+await old.exec(`insert into axon_orders (code, store_id, customer_id, customer_name, customer_phone, pay_method, total, currency)
+  values ('ORD-OLD', '00000000-0000-4000-8000-0000000000aa', '00000000-0000-4000-8000-000000000002', 'Old Customer', '0711000111', 'cash', 50, 'KES')`);
+const had = await old.query("select 1 from information_schema.columns where table_name = 'axon_profiles' and column_name = 'customer_code'");
+if (had.rows.length !== 0) throw new Error('the old schema should not have customer IDs yet');
+for (const f of ups) await old.exec(read(`supabase/upgrade/${f}`));
+for (const f of ups) await old.exec(read(`supabase/upgrade/${f}`)); // pasting it twice is harmless
+
+const custs = (await old.query("select customer_code, walkin from axon_profiles where role = 'customer'")).rows;
+if (custs.length !== 2 || custs.some((c) => !/^C-[A-Z0-9]{6}$/.test(c.customer_code) || c.walkin !== false) || custs[0].customer_code === custs[1].customer_code) {
+  throw new Error(`customers did not get their own IDs: ${JSON.stringify(custs)}`);
+}
+const owners = (await old.query("select customer_code from axon_profiles where role = 'owner'")).rows;
+if (owners.length !== 1 || owners[0].customer_code !== null) throw new Error('an owner got a customer ID');
+const shop = (await old.query('select delivery_mode, delivery_fee from axon_stores')).rows[0];
+if (shop.delivery_mode !== 'none' || Number(shop.delivery_fee) !== 0) throw new Error('an old shop should start with no delivery');
+const ord = (await old.query("select fulfilment, in_shop, total from axon_orders where code = 'ORD-OLD'")).rows[0];
+if (ord.fulfilment !== 'pickup' || ord.in_shop !== false || Number(ord.total) !== 50) throw new Error(`an old order changed: ${JSON.stringify(ord)}`);
+const fns = (await old.query("select pg_get_function_identity_arguments(oid) as a from pg_proc where proname = 'axon_place_order'")).rows;
+if (fns.length !== 1 || !/p_address/.test(fns[0].a)) throw new Error(`checkout should have one version, the new one: ${JSON.stringify(fns)}`);
+await old.close();
+
 console.log('RERUN_OK');
 await db.close();
 process.exit(0);

@@ -17,7 +17,7 @@ import { Text } from '../../ui/Text';
 type Props = NativeStackScreenProps<RootParams, 'OrderDone'>;
 
 export function OrderDoneScreen({ route }: Props) {
-  const { code, total, currency, storeName, payMethod } = route.params;
+  const { code, total, currency, storeName, payMethod, fulfilment, deliveryFee } = route.params;
   const signOut = useSession((s) => s.signOut);
   const [left, setLeft] = useState(autoLogout.seconds);
   const [leaving, setLeaving] = useState(false);
@@ -75,6 +75,12 @@ export function OrderDoneScreen({ route }: Props) {
         <Row justify="space-between" style={{ marginBottom: 8 }}>
           <Text v="body">Payment</Text>
           <Text v="bodyMed">{payLabel(payMethod)}, awaiting approval</Text>
+        </Row>
+        <Row justify="space-between" style={{ marginBottom: 8 }}>
+          <Text v="body">{fulfilment === 'delivery' ? 'Delivery' : 'Collection'}</Text>
+          <Text v="bodyMed">
+            {fulfilment === 'delivery' ? (deliveryFee && deliveryFee > 0 ? `Delivery fee ${money(deliveryFee, currency)}` : 'To your address') : 'From the shop'}
+          </Text>
         </Row>
         <Row justify="space-between">
           <Text v="body">Total to pay</Text>

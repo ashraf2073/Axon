@@ -58,6 +58,8 @@ export const VERIFY_BUCKET = 'axon-verification';
 
 /** Name of the Supabase Edge Function that sends the verification emails. */
 export const VERIFY_FUNCTION = 'axon-verify';
+export const WALKIN_FUNCTION = 'axon-walkin';
+export const PUSH_FUNCTION = 'axon-push';
 
 /** Days the team has to answer a verification request, and the wait before asking again. */
 export const VERIFY_DAYS = 30;

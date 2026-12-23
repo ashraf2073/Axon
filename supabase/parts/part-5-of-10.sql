@@ -1,4 +1,4 @@
--- AXON database setup, part 5 of 8. Run the parts in order, one at a time.
+-- AXON database setup, part 5 of 10. Run the parts in order, one at a time.
 -- When this part says Success, open the next one. Do not skip any.
 
 

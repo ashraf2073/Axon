@@ -47,12 +47,19 @@ export function MeScreen() {
               <Text v="h3" numberOfLines={1}>
                 {profile.full_name}
               </Text>
-              <Text v="small" numberOfLines={1}>
-                {profile.email}
-              </Text>
+              {profile.walkin ? null : (
+                <Text v="small" numberOfLines={1}>
+                  {profile.email}
+                </Text>
+              )}
               <Text v="small" numberOfLines={1}>
                 {profile.phone}
               </Text>
+              {profile.customer_code ? (
+                <Text v="tiny" color={colors.blueLight} numberOfLines={1}>
+                  Customer ID {profile.customer_code}
+                </Text>
+              ) : null}
             </View>
             <Badge label="Customer" color={colors.blueLight} />
           </Row>

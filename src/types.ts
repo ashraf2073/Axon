@@ -4,6 +4,9 @@ export type Currency = 'KES' | 'USD' | 'EUR' | 'GBP' | 'TZS' | 'UGX' | 'NGN';
 export type StoreKind = 'shop' | 'farm' | 'company' | 'supermarket' | 'service' | 'other';
 export type ProductKind = 'good' | 'farm' | 'animal' | 'service';
 export type PayMethod = 'mpesa' | 'cash' | 'bank' | 'card' | 'airtel';
+/** How a business gets orders to people far away. */
+export type DeliveryMode = 'none' | 'free' | 'paid' | 'arrange';
+export type Fulfilment = 'pickup' | 'delivery';
 export type OrderStatus = 'placed' | 'processing' | 'complete' | 'cancelled';
 export type FeedbackType = 'feature' | 'bug' | 'improvement' | 'praise' | 'other';
 export type FeedbackPriority = 'low' | 'medium' | 'high';
@@ -18,6 +21,10 @@ export interface Profile {
   date_format: DateFormat;
   consent_at: string | null;
   consent_contact: boolean;
+  /** the short ID every customer has, such as C-7K2M9Q */
+  customer_code?: string;
+  /** true for people who joined while standing in a shop */
+  walkin?: boolean;
 }
 
 export interface Store {
@@ -39,7 +46,24 @@ export interface Store {
   /** the free verified tick, given by the AXON team */
   verified: boolean;
   verified_at: string | null;
+  /** how orders reach people who are far away, set by the owner */
+  delivery_mode: DeliveryMode;
+  delivery_fee: number;
+  delivery_free_over: number;
+  delivery_note: string;
   created_at: string;
+}
+
+/** One line of the "which shop are you in?" list (shown before anyone has signed in). */
+export interface ShopChoice {
+  id: string;
+  name: string;
+  kind: StoreKind;
+  code: string;
+  location: string;
+  logo_url: string | null;
+  verified: boolean;
+  distance_km: number | null;
 }
 
 /** A business found by "near me", with how far it is and which of its items matched the search. */
@@ -173,6 +197,13 @@ export interface Order {
   /** the store approves the payment by hand; AXON never handles the money */
   payment_status: 'awaiting' | 'approved';
   payment_approved_at: string | null;
+  fulfilment: Fulfilment;
+  delivery_address: string;
+  delivery_fee: number;
+  /** the customer's own short ID, so the shop can tell two people with one name apart */
+  customer_code: string;
+  /** true when the customer ordered while standing in the shop */
+  in_shop: boolean;
   created_at: string;
   updated_at: string;
   items?: OrderItem[];

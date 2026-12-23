@@ -1,5 +1,6 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import React from 'react';
+import { useNavigation } from '@react-navigation/native';
+import React, { useEffect } from 'react';
 import type { CustomerTabParams } from '../../nav/types';
 import { useCart } from '../../state/cart';
 import { useCustomerOrdersRealtime } from '../../state/realtime';
@@ -31,7 +32,18 @@ const SCREENS = {
 } as const;
 
 export function CustomerTabs() {
+  const nav = useNavigation<{ navigate: (name: string, params?: object) => void }>();
   const uid = useSession((s) => s.profile?.id);
+  const entryStoreId = useSession((s) => s.entryStoreId);
+  const clearEntryStore = useSession((s) => s.clearEntryStore);
+
+  // a customer who said which shop they are in lands on that shop's page, once
+  useEffect(() => {
+    if (!entryStoreId) return;
+    clearEntryStore();
+    nav.navigate('Storefront', { storeId: entryStoreId });
+  }, [entryStoreId, clearEntryStore, nav]);
+
   const cartCount = useCart((s) => s.items.length);
   useCustomerOrdersRealtime(uid);
 
