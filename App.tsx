@@ -7,7 +7,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { IS_CONFIGURED } from './src/config';
+import { configureNotifications, enablePush, listenForArrivals, listenForTaps } from './src/lib/push';
+import { flushWaitingChat, navigationRef, openChatFromOutside } from './src/nav/ref';
 import { RootNavigator } from './src/nav/RootNavigator';
+import { useChatBadge } from './src/state/chat';
 import { usePrefs } from './src/state/prefs';
 import { useSession } from './src/state/session';
 import { useOfflineSync } from './src/state/sync';
@@ -20,6 +23,47 @@ import { UpdateNotice } from './src/ui/UpdateNotice';
 
 // Keep the native splash up until the fonts are ready, so there is no flash of plain text.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+// How a chat message is shown when it arrives while AXON is open.
+configureNotifications();
+
+/**
+ * Keeps the unread-chat number fresh, nudges owners to allow notifications, and opens the right chat
+ * when a notification is tapped. Draws nothing.
+ */
+function ChatWatcher() {
+  const uid = useSession((s) => s.profile?.id);
+  const owner = useSession((s) => s.profile?.role === 'owner');
+  const offline = useSession((s) => s.fromCache);
+  const refresh = useChatBadge((s) => s.refresh);
+
+  useEffect(() => listenForTaps(openChatFromOutside), []);
+
+  useEffect(() => {
+    if (!uid || offline) return;
+    void refresh();
+    const poll = setInterval(() => void refresh(), 20000);
+    const stop = listenForArrivals(() => void refresh());
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void refresh();
+    });
+    // a tapped notification that arrived before sign-in opens now
+    const open = setTimeout(flushWaitingChat, 400);
+    return () => {
+      clearInterval(poll);
+      clearTimeout(open);
+      stop();
+      app.remove();
+    };
+  }, [uid, offline, refresh]);
+
+  // a business owner always wants to hear from customers; customers are asked when they order or open a chat
+  useEffect(() => {
+    if (uid && owner && !offline) void enablePush();
+  }, [uid, owner, offline]);
+
+  return null;
+}
 
 /** The navigation colours for the mode on screen (read when the mode changes, not at start-up). */
 function navThemeFor(mode: ThemeMode): Theme {
@@ -98,6 +142,8 @@ export default function App() {
         <Splash />
       ) : (
         <NavigationContainer
+          ref={navigationRef}
+          onReady={flushWaitingChat}
           theme={navThemeFor(mode)}
           initialState={navState.current}
           onStateChange={(st) => {
@@ -108,6 +154,7 @@ export default function App() {
         </NavigationContainer>
       )}
       <ToastHost />
+      {booting ? null : <ChatWatcher />}
       {booting ? null : <UpdateNotice />}
     </SafeAreaProvider>
   );

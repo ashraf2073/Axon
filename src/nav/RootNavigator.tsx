@@ -24,6 +24,8 @@ import { ProductFormScreen } from '../screens/owner/ProductForm';
 import { StoreFormScreen } from '../screens/owner/StoreForm';
 import { AboutScreen } from '../screens/shared/About';
 import { AdminGateScreen } from '../screens/shared/AdminGate';
+import { ChatScreen } from '../screens/shared/Chat';
+import { ChatsScreen } from '../screens/shared/Chats';
 import { AdminPanelScreen } from '../screens/shared/AdminPanel';
 import { ChangePasswordScreen } from '../screens/shared/ChangePassword';
 import { ContactScreen } from '../screens/shared/Contact';
@@ -96,6 +98,8 @@ function accountScreens() {
       <Stack.Screen name="Settings" component={SettingsScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
       <Stack.Screen name="Suggestions" component={SuggestionsScreen} />
+      <Stack.Screen name="Chats" component={ChatsScreen} />
+      <Stack.Screen name="Chat" component={ChatScreen} />
       {infoScreens()}
     </>
   );

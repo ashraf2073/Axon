@@ -246,3 +246,96 @@ export interface Analytics {
 export interface StoreWithCount extends Store {
   products?: { count: number }[];
 }
+
+// ---- chat -------------------------------------------------------------------------------
+
+export type ChatSender = 'customer' | 'owner' | 'system';
+export type ChatKind = 'text' | 'payment' | 'order' | 'system';
+
+export interface ChatSummary {
+  id: string;
+  store_id: string;
+  store_name: string;
+  store_logo_url: string | null;
+  store_verified: boolean;
+  customer_id: string;
+  customer_name: string;
+  customer_code: string | null;
+  last_at: string;
+  last_body: string;
+  last_sender: ChatSender | null;
+  unread: number;
+}
+
+export interface ChatInfo {
+  id: string;
+  /** which side the signed-in person is on */
+  role: 'customer' | 'owner';
+  store_id: string;
+  store_name: string;
+  store_logo_url: string | null;
+  store_verified: boolean;
+  store_payment_info: string;
+  store_phone: string;
+  customer_name: string;
+  customer_code: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender_role: ChatSender;
+  kind: ChatKind;
+  /** null when the message was deleted */
+  body: string | null;
+  deleted: boolean;
+  mine: boolean;
+  order_id: string | null;
+  order_code: string | null;
+  created_at: string;
+}
+
+export interface ChatDetail {
+  conversation: ChatInfo;
+  messages: ChatMessage[];
+  has_more: boolean;
+}
+
+export type ChatReportStatus = 'open' | 'authorized' | 'dismissed' | 'closed';
+
+export interface AdminChatReport {
+  id: string;
+  status: ChatReportStatus;
+  reason: string;
+  reporter_role: 'customer' | 'owner';
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+  conversation_id: string;
+  store_name: string;
+  store_code: string;
+  customer_name: string;
+  customer_code: string | null;
+  message_count: number;
+}
+
+export interface AdminChatRead {
+  report: { id: string; reason: string; reporter_role: string; message_id: string | null; created_at: string };
+  store_name: string;
+  customer_name: string;
+  customer_code: string | null;
+  messages: {
+    id: string;
+    sender_role: ChatSender;
+    kind: ChatKind;
+    body: string;
+    order_code: string | null;
+    created_at: string;
+    deleted_at: string | null;
+  }[];
+}
+
+export interface ChatAuditRow {
+  action: 'report_filed' | 'authorized' | 'dismissed' | 'read' | 'closed';
+  detail: string;
+  at: string;
+}

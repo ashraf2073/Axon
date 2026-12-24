@@ -190,10 +190,17 @@ export type AdminAction =
   | 'delete_feedback'
   | 'change_code'
   | 'list_verifications'
-  | 'decide_verification';
+  | 'decide_verification'
+  | 'list_chat_reports'
+  | 'decide_chat_report'
+  | 'read_chat'
+  | 'close_chat_report'
+  | 'chat_audit';
 
 /** Actions that live in axon_admin_verify rather than axon_admin. */
 const VERIFY_ACTIONS: AdminAction[] = ['list_verifications', 'decide_verification'];
+/** Actions that live in axon_admin_chat: reports about chats, and reading a chat once a report is authorized. */
+const CHAT_ACTIONS: AdminAction[] = ['list_chat_reports', 'decide_chat_report', 'read_chat', 'close_chat_report', 'chat_audit'];
 
 const ADMIN_ERRORS: Record<string, string> = {
   bad_code: 'Wrong passcode.',
@@ -203,6 +210,7 @@ const ADMIN_ERRORS: Record<string, string> = {
   bad_request: 'The request was not valid.',
   expired: 'This request is older than 30 days, so it counts as declined. The owner can apply again.',
   already_decided: 'This request was already decided.',
+  not_authorized: 'A chat can only be read after its report is authorized.',
   unknown_action: 'The app and the database are out of sync. Run supabase/schema.sql again.',
 };
 
@@ -212,7 +220,8 @@ export async function adminCall<T = unknown>(
   action: AdminAction,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  const res = await supabase.rpc(VERIFY_ACTIONS.includes(action) ? 'axon_admin_verify' : 'axon_admin', {
+  const fn = CHAT_ACTIONS.includes(action) ? 'axon_admin_chat' : VERIFY_ACTIONS.includes(action) ? 'axon_admin_verify' : 'axon_admin';
+  const res = await supabase.rpc(fn, {
     p_code: code,
     p_action: action,
     p_args: args,

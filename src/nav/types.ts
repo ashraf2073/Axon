@@ -38,8 +38,11 @@ export type RootParams = {
     payMethod: PayMethod;
     fulfilment?: Fulfilment;
     deliveryFee?: number;
+    storeId?: string;
   };
   // both
+  Chats: undefined;
+  Chat: { conversationId?: string; storeId?: string; customerId?: string; orderCode?: string; title?: string };
   Settings: undefined;
   ChangePassword: undefined;
   Suggestions: undefined;

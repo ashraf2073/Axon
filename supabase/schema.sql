@@ -1625,6 +1625,8 @@ begin
 
   update public.axon_orders set total = v_total + v_fee, delivery_fee = v_fee
    where id = v_order.id returning * into v_order;
+  -- the order opens the chat with the business and puts the ways to pay at the top of it
+  perform public.axon_chat_order_note(v_order.id);
   return v_order;
 end $$;
 
@@ -1658,3 +1660,513 @@ begin
 end $$;
 revoke all on function public.axon_walkin_hit(text, text) from public, anon, authenticated;
 grant execute on function public.axon_walkin_hit(text, text) to service_role;
+
+-- =====================================================================
+-- Version 4: chat between customers and businesses, push notifications,
+-- reports, and what the AXON administrators can read after a report.
+--
+-- Chats are NOT end-to-end encrypted, on purpose. Customers and businesses
+-- read their own chats. The AXON administrators can read a chat (deleted
+-- messages included) only after a report about it was filed and they
+-- authorized it, and every read is written to an audit log.
+-- =====================================================================
+
+-- One conversation for each customer and business pair. Nobody reads these tables directly: the
+-- app goes through the functions below, which check who is asking.
+create table if not exists public.axon_conversations (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.axon_stores (id) on delete cascade,
+  customer_id uuid not null references public.axon_profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  last_message_at timestamptz not null default now(),
+  customer_read_at timestamptz not null default now(),
+  store_read_at timestamptz not null default now(),
+  unique (store_id, customer_id)
+);
+create index if not exists axon_conversations_customer_idx on public.axon_conversations (customer_id, last_message_at desc);
+create index if not exists axon_conversations_store_idx on public.axon_conversations (store_id, last_message_at desc);
+
+-- A message that is deleted is only hidden from the two people in the chat. The text stays, so a
+-- report can still be looked into.
+create table if not exists public.axon_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.axon_conversations (id) on delete cascade,
+  sender_id uuid references auth.users (id) on delete set null,
+  sender_role text not null check (sender_role in ('customer', 'owner', 'system')),
+  kind text not null default 'text' check (kind in ('text', 'payment', 'order', 'system')),
+  body text not null check (char_length(body) between 1 and 2000),
+  order_id uuid references public.axon_orders (id) on delete set null,
+  created_at timestamptz not null default clock_timestamp(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users (id) on delete set null,
+  push_sent_at timestamptz
+);
+create index if not exists axon_messages_conv_idx on public.axon_messages (conversation_id, created_at desc);
+create index if not exists axon_messages_sender_idx on public.axon_messages (sender_id, created_at desc);
+
+create table if not exists public.axon_chat_reports (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.axon_conversations (id) on delete cascade,
+  reporter_id uuid references auth.users (id) on delete set null,
+  reporter_role text not null check (reporter_role in ('customer', 'owner')),
+  message_id uuid references public.axon_messages (id) on delete set null,
+  reason text not null check (char_length(reason) between 5 and 1000),
+  status text not null default 'open' check (status in ('open', 'authorized', 'dismissed', 'closed')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decision_note text not null default '',
+  closed_at timestamptz
+);
+-- one live report per person per chat, so a report cannot be used to flood the admins
+create unique index if not exists axon_chat_reports_one_live
+  on public.axon_chat_reports (conversation_id, reporter_id) where status in ('open', 'authorized');
+create index if not exists axon_chat_reports_status_idx on public.axon_chat_reports (status, created_at desc);
+
+create table if not exists public.axon_chat_audit (
+  id bigint generated always as identity primary key,
+  report_id uuid references public.axon_chat_reports (id) on delete cascade,
+  action text not null check (action in ('report_filed', 'authorized', 'dismissed', 'read', 'closed')),
+  detail text not null default '',
+  at timestamptz not null default now()
+);
+
+create table if not exists public.axon_push_tokens (
+  token text primary key check (char_length(token) between 20 and 4096),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  platform text not null default 'android' check (platform in ('android', 'ios')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists axon_push_tokens_user_idx on public.axon_push_tokens (user_id);
+
+alter table public.axon_conversations enable row level security;
+alter table public.axon_messages enable row level security;
+alter table public.axon_chat_reports enable row level security;
+alter table public.axon_chat_audit enable row level security;
+alter table public.axon_push_tokens enable row level security;
+revoke all on public.axon_conversations, public.axon_messages, public.axon_chat_reports,
+  public.axon_chat_audit, public.axon_push_tokens from public, anon, authenticated;
+
+-- Which side of a conversation the caller is on: 'customer', 'owner', or null (nobody).
+create or replace function public.axon_chat_party(p_conversation uuid) returns text
+language sql stable security definer set search_path = public, pg_temp as $$
+  select case
+           when c.customer_id = auth.uid() then 'customer'
+           when exists (select 1 from public.axon_stores s where s.id = c.store_id and s.owner_id = auth.uid()) then 'owner'
+         end
+    from public.axon_conversations c where c.id = p_conversation
+$$;
+
+create or replace function public.axon_chat_ensure(p_store uuid, p_customer uuid) returns uuid
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_id uuid;
+begin
+  insert into public.axon_conversations (store_id, customer_id) values (p_store, p_customer)
+  on conflict (store_id, customer_id) do nothing;
+  select id into v_id from public.axon_conversations where store_id = p_store and customer_id = p_customer;
+  return v_id;
+end $$;
+
+-- Every order opens (or continues) the chat with that business and puts the order and the ways to
+-- pay at the top of it, so the customer can pay and then say so right there.
+create or replace function public.axon_chat_order_note(p_order uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  s public.axon_stores;
+  v_conv uuid;
+  v_items int;
+  v_body text;
+begin
+  select * into o from public.axon_orders where id = p_order;
+  if not found then return; end if;
+  select * into s from public.axon_stores where id = o.store_id;
+  select count(*) into v_items from public.axon_order_items where order_id = o.id;
+  v_conv := public.axon_chat_ensure(o.store_id, o.customer_id);
+  v_body := 'Order ' || o.code || ' placed: ' || v_items || case when v_items = 1 then ' item, ' else ' items, ' end
+    || case when o.fulfilment = 'delivery' then 'delivery to ' || o.delivery_address else 'collect from the business' end
+    || '. Total ' || o.currency || ' ' || to_char(o.total, 'FM999,999,999,990.00') || '.'
+    || case when s.delivery_mode = 'arrange' and o.fulfilment = 'delivery'
+            then E'\nThe delivery price is agreed here in the chat.' else '' end
+    || case when coalesce(trim(s.payment_info), '') <> ''
+            then E'\nHow to pay: ' || trim(s.payment_info)
+            else E'\nThe business will tell you how to pay here.' end
+    || E'\nAfter you pay, tell the business here, with the payment code if you have one.';
+  insert into public.axon_messages (conversation_id, sender_id, sender_role, kind, body, order_id)
+  values (v_conv, null, 'system', 'order', left(v_body, 2000), o.id);
+  update public.axon_conversations set last_message_at = clock_timestamp() where id = v_conv;
+end $$;
+
+-- A customer opens the chat with a business (there is one chat for each pair). The owner of a
+-- business can open one with a customer who has ordered from them, for orders placed before chat existed.
+create or replace function public.axon_chat_open(p_store uuid, p_customer uuid default null) returns uuid
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if not exists (select 1 from public.axon_stores where id = p_store) then raise exception 'Store not found'; end if;
+  if p_customer is not null and p_customer <> auth.uid() then
+    if not public.axon_is_owner(p_store) then raise exception 'Only customers can start a chat with a business'; end if;
+    if not exists (select 1 from public.axon_orders where store_id = p_store and customer_id = p_customer) then
+      raise exception 'This customer has not ordered from you yet';
+    end if;
+    return public.axon_chat_ensure(p_store, p_customer);
+  end if;
+  if not exists (select 1 from public.axon_profiles where id = auth.uid() and role = 'customer') then
+    raise exception 'Only customers can start a chat with a business';
+  end if;
+  return public.axon_chat_ensure(p_store, auth.uid());
+end $$;
+
+-- The list of chats: a customer's own, or those of one business (or all of an owner's businesses).
+create or replace function public.axon_chat_list(p_store uuid default null) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if p_store is not null and not public.axon_is_owner(p_store) then raise exception 'You do not own this business'; end if;
+  select coalesce(jsonb_agg(x.j order by x.last desc), '[]'::jsonb) into v_out
+  from (
+    select c.last_message_at as last,
+      jsonb_build_object(
+        'id', c.id, 'store_id', c.store_id, 'store_name', s.name, 'store_logo_url', s.logo_url,
+        'store_verified', s.verified, 'customer_id', c.customer_id, 'customer_name', p.full_name, 'customer_code', p.customer_code,
+        'last_at', c.last_message_at,
+        'last_body', case when m.id is null then '' when m.deleted_at is not null then 'Message deleted' else left(m.body, 120) end,
+        'last_sender', m.sender_role,
+        'unread', (select count(*) from public.axon_messages u
+                    where u.conversation_id = c.id and u.deleted_at is null
+                      and case when c.customer_id = auth.uid()
+                               then u.sender_role = 'owner' and u.created_at > c.customer_read_at
+                               else u.sender_role in ('customer', 'system') and u.created_at > c.store_read_at end)
+      ) as j
+      from public.axon_conversations c
+      join public.axon_stores s on s.id = c.store_id
+      join public.axon_profiles p on p.id = c.customer_id
+      left join lateral (select mm.id, mm.body, mm.sender_role, mm.deleted_at from public.axon_messages mm
+                          where mm.conversation_id = c.id order by mm.created_at desc limit 1) m on true
+     where case when p_store is not null then c.store_id = p_store
+                else c.customer_id = auth.uid() or s.owner_id = auth.uid() end
+     order by c.last_message_at desc
+     limit 100
+  ) x;
+  return v_out;
+end $$;
+
+-- How many messages are waiting for the caller, for the badge.
+create or replace function public.axon_chat_unread() returns int
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_n int;
+begin
+  if auth.uid() is null then return 0; end if;
+  select count(*)::int into v_n
+    from public.axon_conversations c
+    join public.axon_stores s on s.id = c.store_id
+    join public.axon_messages u on u.conversation_id = c.id
+   where u.deleted_at is null
+     and ((c.customer_id = auth.uid() and u.sender_role = 'owner' and u.created_at > c.customer_read_at)
+       or (s.owner_id = auth.uid() and u.sender_role in ('customer', 'system') and u.created_at > c.store_read_at));
+  return v_n;
+end $$;
+
+-- The latest messages of one chat (oldest first), with what the screen needs to show it.
+create or replace function public.axon_chat_messages(p_conversation uuid, p_before timestamptz default null, p_limit int default 100)
+returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_party text := public.axon_chat_party(p_conversation);
+  v_limit int := least(greatest(coalesce(p_limit, 100), 1), 200);
+  v_conv jsonb;
+  v_msgs jsonb;
+  v_min timestamptz;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if v_party is null then raise exception 'You are not part of this chat'; end if;
+  select jsonb_build_object(
+           'id', c.id, 'role', v_party, 'store_id', s.id, 'store_name', s.name, 'store_logo_url', s.logo_url,
+           'store_verified', s.verified, 'store_payment_info', s.payment_info, 'store_phone', s.phone,
+           'customer_name', p.full_name, 'customer_code', p.customer_code)
+    into v_conv
+    from public.axon_conversations c
+    join public.axon_stores s on s.id = c.store_id
+    join public.axon_profiles p on p.id = c.customer_id
+   where c.id = p_conversation;
+  select coalesce(jsonb_agg(t.j order by t.at), '[]'::jsonb), min(t.at) into v_msgs, v_min
+  from (
+    select m.created_at as at,
+           jsonb_build_object(
+             'id', m.id, 'sender_role', m.sender_role, 'kind', m.kind,
+             'body', case when m.deleted_at is null then m.body end,
+             'deleted', m.deleted_at is not null, 'mine', coalesce(m.sender_id = auth.uid(), false),
+             'order_id', m.order_id, 'order_code', o.code, 'created_at', m.created_at) as j
+      from public.axon_messages m
+      left join public.axon_orders o on o.id = m.order_id
+     where m.conversation_id = p_conversation and m.created_at < coalesce(p_before, 'infinity'::timestamptz)
+     order by m.created_at desc
+     limit v_limit
+  ) t;
+  return jsonb_build_object(
+    'conversation', v_conv, 'messages', v_msgs,
+    'has_more', v_min is not null and exists (
+      select 1 from public.axon_messages m where m.conversation_id = p_conversation and m.created_at < v_min));
+end $$;
+
+create or replace function public.axon_chat_send(p_conversation uuid, p_body text, p_kind text default 'text', p_order uuid default null)
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_party text := public.axon_chat_party(p_conversation);
+  v_body text := trim(coalesce(p_body, ''));
+  v_conv public.axon_conversations;
+  v_msg public.axon_messages;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if v_party is null then raise exception 'You are not part of this chat'; end if;
+  if p_kind is null or p_kind not in ('text', 'payment') then raise exception 'Unknown message type'; end if;
+  if p_kind = 'payment' and v_party <> 'customer' then raise exception 'Only the customer can send a payment message'; end if;
+  if v_body = '' then raise exception 'Write a message first'; end if;
+  if char_length(v_body) > 2000 then raise exception 'That message is too long'; end if;
+  if (select count(*) from public.axon_messages where sender_id = auth.uid() and created_at > now() - interval '1 minute') >= 20 then
+    raise exception 'You are sending messages too fast. Wait a moment and try again.';
+  end if;
+  select * into v_conv from public.axon_conversations where id = p_conversation;
+  if p_order is not null and not exists (
+    select 1 from public.axon_orders o where o.id = p_order and o.store_id = v_conv.store_id and o.customer_id = v_conv.customer_id
+  ) then raise exception 'That order does not belong to this chat'; end if;
+  insert into public.axon_messages (conversation_id, sender_id, sender_role, kind, body, order_id)
+  values (p_conversation, auth.uid(), v_party, p_kind, v_body, p_order)
+  returning * into v_msg;
+  update public.axon_conversations
+     set last_message_at = v_msg.created_at,
+         customer_read_at = case when v_party = 'customer' then v_msg.created_at else customer_read_at end,
+         store_read_at = case when v_party = 'owner' then v_msg.created_at else store_read_at end
+   where id = p_conversation;
+  return jsonb_build_object('id', v_msg.id, 'created_at', v_msg.created_at);
+end $$;
+
+create or replace function public.axon_chat_mark_read(p_conversation uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_party text := public.axon_chat_party(p_conversation);
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if v_party is null then raise exception 'You are not part of this chat'; end if;
+  update public.axon_conversations
+     set customer_read_at = case when v_party = 'customer' then clock_timestamp() else customer_read_at end,
+         store_read_at = case when v_party = 'owner' then clock_timestamp() else store_read_at end
+   where id = p_conversation;
+end $$;
+
+-- Deleting hides a message from both people. The text is kept for a report.
+create or replace function public.axon_chat_delete_message(p_message uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_msg public.axon_messages;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into v_msg from public.axon_messages where id = p_message for update;
+  if not found or v_msg.sender_id is distinct from auth.uid() then raise exception 'You can only delete your own messages'; end if;
+  if v_msg.kind not in ('text', 'payment') then raise exception 'This message cannot be deleted'; end if;
+  if v_msg.deleted_at is not null then return; end if;
+  update public.axon_messages set deleted_at = now(), deleted_by = auth.uid() where id = p_message;
+end $$;
+
+create or replace function public.axon_chat_report(p_conversation uuid, p_reason text, p_message uuid default null)
+returns uuid
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_party text := public.axon_chat_party(p_conversation);
+  v_reason text := trim(coalesce(p_reason, ''));
+  v_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if v_party is null then raise exception 'You are not part of this chat'; end if;
+  if char_length(v_reason) < 5 then raise exception 'Tell us what went wrong, in a few words'; end if;
+  if char_length(v_reason) > 1000 then raise exception 'That is too long. Keep it under 1000 characters'; end if;
+  if p_message is not null and not exists (
+    select 1 from public.axon_messages where id = p_message and conversation_id = p_conversation
+  ) then p_message := null; end if;
+  if exists (select 1 from public.axon_chat_reports
+              where conversation_id = p_conversation and reporter_id = auth.uid() and status in ('open', 'authorized')) then
+    raise exception 'You already reported this chat. The AXON team is looking at it.';
+  end if;
+  insert into public.axon_chat_reports (conversation_id, reporter_id, reporter_role, message_id, reason)
+  values (p_conversation, auth.uid(), v_party, p_message, v_reason) returning id into v_id;
+  insert into public.axon_chat_audit (report_id, action, detail) values (v_id, 'report_filed', 'by the ' || v_party);
+  return v_id;
+end $$;
+
+-- Phones that should be told about new messages.
+create or replace function public.axon_push_register(p_token text, p_platform text default 'android') returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  insert into public.axon_push_tokens (token, user_id, platform)
+  values (p_token, auth.uid(), case when p_platform = 'ios' then 'ios' else 'android' end)
+  on conflict (token) do update set user_id = auth.uid(), updated_at = now();
+  -- one person keeps at most their five newest phones
+  delete from public.axon_push_tokens t
+   where t.user_id = auth.uid()
+     and t.token in (select token from public.axon_push_tokens where user_id = auth.uid()
+                      order by updated_at desc offset 5);
+end $$;
+
+create or replace function public.axon_push_unregister(p_token text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then return; end if;
+  delete from public.axon_push_tokens where token = p_token and user_id = auth.uid();
+end $$;
+
+-- Used only by the axon-push function (service key). The caller is the person who sent the message;
+-- it works once per message, only for a recent message, and only for the sender's own message.
+create or replace function public.axon_push_targets(p_message uuid, p_caller uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  m public.axon_messages;
+  c public.axon_conversations;
+  s public.axon_stores;
+  v_name text;
+  v_to uuid;
+  v_to_role text;
+  v_tokens text[];
+begin
+  select * into m from public.axon_messages where id = p_message for update;
+  if not found or m.sender_id is distinct from p_caller then return null; end if;
+  if m.deleted_at is not null or m.push_sent_at is not null or m.kind not in ('text', 'payment') then return null; end if;
+  if m.created_at < now() - interval '5 minutes' then return null; end if;
+  select * into c from public.axon_conversations where id = m.conversation_id;
+  select * into s from public.axon_stores where id = c.store_id;
+  if m.sender_role = 'customer' then
+    v_to := s.owner_id; v_to_role := 'owner';
+    select full_name into v_name from public.axon_profiles where id = c.customer_id;
+    v_name := coalesce(nullif(v_name, ''), 'A customer') || ' (' || s.name || ')';
+  else
+    v_to := c.customer_id; v_to_role := 'customer';
+    v_name := s.name;
+  end if;
+  update public.axon_messages set push_sent_at = now() where id = m.id;
+  select coalesce(array_agg(token), '{}') into v_tokens from public.axon_push_tokens where user_id = v_to;
+  return jsonb_build_object(
+    'tokens', to_jsonb(v_tokens), 'title', left(v_name, 80),
+    'body', case when m.kind = 'payment' then 'Payment: ' || left(m.body, 120) else left(m.body, 140) end,
+    'conversation_id', c.id, 'store_id', s.id, 'role', v_to_role);
+end $$;
+
+create or replace function public.axon_push_forget(p_tokens text[]) returns void
+language sql security definer set search_path = public, pg_temp as $$
+  delete from public.axon_push_tokens where token = any (coalesce(p_tokens, '{}'));
+$$;
+
+-- Admin side: reports, the decision to authorize, and reading an authorized chat. The passcode is
+-- checked (and wrong guesses are locked out) by axon_admin itself.
+create or replace function public.axon_admin_chat(p_code text, p_action text, p_args jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_gate jsonb;
+  v_id uuid;
+  v_rep public.axon_chat_reports;
+  v_note text := left(coalesce(p_args ->> 'note', ''), 500);
+  v_decision text := p_args ->> 'decision';
+  v_data jsonb;
+  v_n int;
+begin
+  v_gate := public.axon_admin(p_code, 'login', '{}'::jsonb);
+  if not coalesce((v_gate ->> 'ok')::boolean, false) then return v_gate; end if;
+
+  if p_action = 'list_chat_reports' then
+    select coalesce(jsonb_agg(to_jsonb(r) order by (r.status = 'open') desc, r.created_at desc), '[]'::jsonb) into v_data
+      from (select x.id, x.status, x.reason, x.reporter_role, x.created_at, x.decided_at, x.decision_note,
+                   x.conversation_id, s.name as store_name, s.code as store_code,
+                   p.full_name as customer_name, p.customer_code,
+                   (select count(*) from public.axon_messages m where m.conversation_id = x.conversation_id) as message_count
+              from public.axon_chat_reports x
+              join public.axon_conversations c on c.id = x.conversation_id
+              join public.axon_stores s on s.id = c.store_id
+              join public.axon_profiles p on p.id = c.customer_id
+             where x.status in ('open', 'authorized') or x.decided_at > now() - interval '60 days'
+             order by x.created_at desc limit 200) r;
+    return jsonb_build_object('ok', true, 'data', v_data);
+  end if;
+
+  begin
+    v_id := (p_args ->> 'id')::uuid;
+  exception when others then
+    return jsonb_build_object('ok', false, 'error', 'bad_request');
+  end;
+  select * into v_rep from public.axon_chat_reports where id = v_id for update;
+  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+
+  if p_action = 'decide_chat_report' then
+    if v_decision is null or v_decision not in ('authorize', 'dismiss') then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end if;
+    if v_rep.status <> 'open' then return jsonb_build_object('ok', false, 'error', 'already_decided'); end if;
+    update public.axon_chat_reports
+       set status = case when v_decision = 'authorize' then 'authorized' else 'dismissed' end,
+           decided_at = now(), decision_note = v_note
+     where id = v_id;
+    insert into public.axon_chat_audit (report_id, action, detail)
+    values (v_id, case when v_decision = 'authorize' then 'authorized' else 'dismissed' end, v_note);
+    if v_decision = 'authorize' then
+      insert into public.axon_messages (conversation_id, sender_id, sender_role, kind, body)
+      values (v_rep.conversation_id, null, 'system', 'system',
+              'A report was filed about this chat. The AXON administrators may now read it, including deleted messages.');
+    end if;
+    return jsonb_build_object('ok', true, 'data', jsonb_build_object('id', v_id,
+      'status', case when v_decision = 'authorize' then 'authorized' else 'dismissed' end));
+
+  elsif p_action = 'read_chat' then
+    -- the one place an administrator can read a chat, and only while its report is authorized
+    if v_rep.status <> 'authorized' then return jsonb_build_object('ok', false, 'error', 'not_authorized'); end if;
+    select count(*) into v_n from public.axon_messages where conversation_id = v_rep.conversation_id;
+    insert into public.axon_chat_audit (report_id, action, detail) values (v_id, 'read', v_n || ' messages');
+    select jsonb_build_object(
+             'report', jsonb_build_object('id', v_rep.id, 'reason', v_rep.reason, 'reporter_role', v_rep.reporter_role,
+                                          'message_id', v_rep.message_id, 'created_at', v_rep.created_at),
+             'store_name', s.name, 'customer_name', p.full_name, 'customer_code', p.customer_code,
+             'messages', coalesce((
+               select jsonb_agg(jsonb_build_object(
+                        'id', m.id, 'sender_role', m.sender_role, 'kind', m.kind, 'body', m.body,
+                        'order_code', o.code, 'created_at', m.created_at, 'deleted_at', m.deleted_at) order by m.created_at)
+                 from (select * from public.axon_messages where conversation_id = v_rep.conversation_id
+                        order by created_at limit 2000) m
+                 left join public.axon_orders o on o.id = m.order_id), '[]'::jsonb))
+      into v_data
+      from public.axon_conversations c
+      join public.axon_stores s on s.id = c.store_id
+      join public.axon_profiles p on p.id = c.customer_id
+     where c.id = v_rep.conversation_id;
+    return jsonb_build_object('ok', true, 'data', v_data);
+
+  elsif p_action = 'close_chat_report' then
+    if v_rep.status <> 'authorized' then return jsonb_build_object('ok', false, 'error', 'already_decided'); end if;
+    update public.axon_chat_reports set status = 'closed', closed_at = now(), decision_note = v_note where id = v_id;
+    insert into public.axon_chat_audit (report_id, action, detail) values (v_id, 'closed', v_note);
+    return jsonb_build_object('ok', true, 'data', jsonb_build_object('id', v_id, 'status', 'closed'));
+
+  elsif p_action = 'chat_audit' then
+    select coalesce(jsonb_agg(jsonb_build_object('action', a.action, 'detail', a.detail, 'at', a.at) order by a.at, a.id), '[]'::jsonb)
+      into v_data from public.axon_chat_audit a where a.report_id = v_id;
+    return jsonb_build_object('ok', true, 'data', v_data);
+  end if;
+
+  return jsonb_build_object('ok', false, 'error', 'unknown_action');
+end $$;
+
+revoke all on function
+  public.axon_chat_party(uuid), public.axon_chat_ensure(uuid, uuid), public.axon_chat_order_note(uuid),
+  public.axon_chat_open(uuid, uuid), public.axon_chat_list(uuid), public.axon_chat_unread(),
+  public.axon_chat_messages(uuid, timestamptz, int), public.axon_chat_send(uuid, text, text, uuid),
+  public.axon_chat_mark_read(uuid), public.axon_chat_delete_message(uuid), public.axon_chat_report(uuid, text, uuid),
+  public.axon_push_register(text, text), public.axon_push_unregister(text),
+  public.axon_push_targets(uuid, uuid), public.axon_push_forget(text[]),
+  public.axon_admin_chat(text, text, jsonb)
+  from public, anon, authenticated;
+grant execute on function
+  public.axon_chat_open(uuid, uuid), public.axon_chat_list(uuid), public.axon_chat_unread(),
+  public.axon_chat_messages(uuid, timestamptz, int), public.axon_chat_send(uuid, text, text, uuid),
+  public.axon_chat_mark_read(uuid), public.axon_chat_delete_message(uuid), public.axon_chat_report(uuid, text, uuid),
+  public.axon_push_register(text, text), public.axon_push_unregister(text)
+  to authenticated;
+grant execute on function public.axon_push_targets(uuid, uuid), public.axon_push_forget(text[]) to service_role;
+-- Signed-out screens: the admin door (it checks the passcode itself).
+grant execute on function public.axon_admin_chat(text, text, jsonb) to anon, authenticated;

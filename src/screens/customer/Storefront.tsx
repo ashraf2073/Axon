@@ -112,6 +112,14 @@ export function StorefrontScreen({ navigation, route }: Props) {
                 {s.description}
               </Text>
             ) : null}
+            <Button
+              title="Message the shop"
+              icon="message-circle"
+              variant="outline"
+              size="sm"
+              onPress={() => navigation.navigate('Chat', { storeId: s.id, title: s.name })}
+              style={{ marginTop: 12 }}
+            />
             <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
               <Row gap={6} style={{ marginBottom: 4 }}>
                 <Icon name="truck" size={14} color={colors.muted} />

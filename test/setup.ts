@@ -30,3 +30,6 @@ jest.mock('../src/api/owner', () => require('./mockApi').ownerApi);
 jest.mock('../src/api/customer', () => require('./mockApi').customerApi);
 jest.mock('../src/lib/location', () => require('./mockLocation').locationModule);
 jest.mock('../src/api/oauth', () => require('./mockApi').oauthApi);
+jest.mock('../src/api/chat', () => require('./mockApi').chatApi);
+jest.mock('expo-device', () => require('./mockPush').deviceModule);
+jest.mock('expo-notifications', () => require('./mockPush').notificationsModule);

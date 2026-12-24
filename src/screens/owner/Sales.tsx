@@ -1,4 +1,4 @@
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { approvePayment, deleteSale, setOrderStatus } from '../../api/owner';
@@ -10,7 +10,7 @@ import { openLink } from '../../lib/links';
 import { toast } from '../../lib/toast';
 import { discardQueued, isQueuedRow, listProducts, listSales, listStoreOrders } from '../../lib/ownerData';
 import { useData } from '../../lib/useData';
-import type { OwnerTabParams } from '../../nav/types';
+import type { OwnerNav, OwnerTabParams } from '../../nav/types';
 import { useBiz } from '../../state/biz';
 import { useActiveStore, useSession } from '../../state/session';
 import { colors, radius, themed } from '../../theme';
@@ -350,6 +350,7 @@ function OrderCard({
   onComplete: () => void;
   onCancel: () => void;
 }) {
+  const nav = useNavigation<OwnerNav>();
   const c = STATUS_COLOR[o.status];
   const awaiting = (o.status === 'placed' || o.status === 'processing') && o.payment_status === 'awaiting';
   return (
@@ -434,6 +435,17 @@ function OrderCard({
         <View style={{ marginTop: 10, alignItems: 'flex-start' }}>
           <Badge label="Payment approved" color={colors.green} />
         </View>
+      ) : null}
+
+      {o.customer_id ? (
+        <Button
+          title="Chat with the customer"
+          icon="message-circle"
+          variant="outline"
+          size="sm"
+          onPress={() => nav.navigate('Chat', { storeId: o.store_id, customerId: o.customer_id!, title: o.customer_name })}
+          style={{ marginTop: 12 }}
+        />
       ) : null}
 
       {o.status === 'placed' || o.status === 'processing' || o.status === 'complete' ? (

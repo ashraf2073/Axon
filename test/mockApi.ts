@@ -8,11 +8,12 @@ import { AppError, EmailNotConfirmed, ReauthNeeded } from '../src/lib/errors';
 import { normalizePhone } from '../supabase/functions/axon-walkin/walkin';
 import { toDateKey } from '../src/lib/format';
 import type * as AccountReal from '../src/api/account';
+import type * as ChatReal from '../src/api/chat';
 import type * as CustomerReal from '../src/api/customer';
 import type * as OAuthReal from '../src/api/oauth';
 import type * as OwnerReal from '../src/api/owner';
-import type { AdminVerification, Analytics, Expense, Feedback, NearbyStore, Order, OrderItem, Product, Sale, VerificationState } from '../src/types';
-import { backend, emitAuth, nextId, type FakeVerification } from './fakeBackend';
+import type { AdminChatReport, AdminVerification, Analytics, ChatDetail, ChatMessage, ChatSummary, Expense, Feedback, NearbyStore, Order, OrderItem, Product, Sale, VerificationState } from '../src/types';
+import { backend, emitAuth, nextId, type FakeConversation, type FakeMessage, type FakeVerification } from './fakeBackend';
 
 const NOW = () => new Date().toISOString();
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -362,6 +363,73 @@ export const accountApi: typeof AccountReal = guard({
         }
         return undefined as T;
       }
+      case 'list_chat_reports':
+        return [...backend.chatReports]
+          .sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || b.created_at.localeCompare(a.created_at))
+          .map((r): AdminChatReport => {
+            const conv = need(backend.conversations.find((c) => c.id === r.conversation_id), 'Chat not found');
+            const st = need(backend.stores.find((x) => x.id === conv.store_id), 'Store not found');
+            const cu = need(backend.profiles.find((x) => x.id === conv.customer_id), 'Customer not found');
+            return {
+              id: r.id,
+              status: r.status,
+              reason: r.reason,
+              reporter_role: r.reporter_role,
+              created_at: r.created_at,
+              decided_at: r.decided_at,
+              decision_note: r.decision_note,
+              conversation_id: r.conversation_id,
+              store_name: st.name,
+              store_code: st.code,
+              customer_name: cu.full_name,
+              customer_code: cu.customer_code ?? null,
+              message_count: backend.messages.filter((m) => m.conversation_id === r.conversation_id).length,
+            };
+          }) as T;
+      case 'decide_chat_report': {
+        const r = need(backend.chatReports.find((x) => x.id === args.id), 'That item no longer exists.');
+        if (r.status !== 'open') throw new AppError('This request was already decided.');
+        const authorize = args.decision === 'authorize';
+        r.status = authorize ? 'authorized' : 'dismissed';
+        r.decided_at = NOW();
+        r.decision_note = String(args.note ?? '');
+        backend.chatAudit.push({ report_id: r.id, action: authorize ? 'authorized' : 'dismissed', detail: r.decision_note, at: NOW() });
+        if (authorize) {
+          chatInsert(r.conversation_id, null, 'system', 'system', 'A report was filed about this chat. The AXON administrators may now read it, including deleted messages.');
+        }
+        return undefined as T;
+      }
+      case 'read_chat': {
+        const r = need(backend.chatReports.find((x) => x.id === args.id), 'That item no longer exists.');
+        if (r.status !== 'authorized') throw new AppError('A chat can only be read after its report is authorized.');
+        const conv = need(backend.conversations.find((c) => c.id === r.conversation_id), 'Chat not found');
+        const msgs = backend.messages.filter((m) => m.conversation_id === conv.id);
+        backend.chatAudit.push({ report_id: r.id, action: 'read', detail: `${msgs.length} messages`, at: NOW() });
+        return {
+          report: { id: r.id, reason: r.reason, reporter_role: r.reporter_role, message_id: r.message_id, created_at: r.created_at },
+          store_name: need(backend.stores.find((x) => x.id === conv.store_id), 'Store not found').name,
+          customer_name: need(backend.profiles.find((x) => x.id === conv.customer_id), 'Customer not found').full_name,
+          customer_code: backend.profiles.find((x) => x.id === conv.customer_id)?.customer_code ?? null,
+          messages: msgs.map((m) => ({
+            id: m.id,
+            sender_role: m.sender_role,
+            kind: m.kind,
+            body: m.body,
+            order_code: m.order_id ? (backend.orders.find((o) => o.id === m.order_id)?.code ?? null) : null,
+            created_at: m.created_at,
+            deleted_at: m.deleted_at,
+          })),
+        } as T;
+      }
+      case 'close_chat_report': {
+        const r = need(backend.chatReports.find((x) => x.id === args.id), 'That item no longer exists.');
+        if (r.status !== 'authorized') throw new AppError('This request was already decided.');
+        r.status = 'closed';
+        backend.chatAudit.push({ report_id: r.id, action: 'closed', detail: String(args.note ?? ''), at: NOW() });
+        return undefined as T;
+      }
+      case 'chat_audit':
+        return backend.chatAudit.filter((a) => a.report_id === args.id).map(({ action, detail, at }) => ({ action, detail, at })) as T;
       case 'change_code':
         if (String(args.new_code).length < 8) throw new AppError('The new passcode must be 8 to 64 characters.');
         backend.adminCode = String(args.new_code);
@@ -801,6 +869,7 @@ export const customerApi: typeof CustomerReal = guard({
     order.delivery_fee = fee;
     order.total = round2(total + fee);
     backend.orders.push(order);
+    chatOrderNote(order, store.payment_info);
     return { ...order };
   },
   listMyOrders: async (userId) =>
@@ -820,6 +889,230 @@ export const customerApi: typeof CustomerReal = guard({
 });
 
 // ------------------------------------------------------------------ oauth
+
+
+// -------------------------------------------------------------------- chat
+
+let stamp = 0;
+/** Strictly increasing times, so two messages sent in the same millisecond keep their order. */
+const tick = () => {
+  stamp = Math.max(stamp + 1, Date.now());
+  return new Date(stamp).toISOString();
+};
+
+function chatInsert(
+  conversationId: string,
+  senderId: string | null,
+  role: FakeMessage['sender_role'],
+  kind: FakeMessage['kind'],
+  body: string,
+  orderId: string | null = null,
+): FakeMessage {
+  const m: FakeMessage = {
+    id: nextId('msg'),
+    n: backend.messages.length + 1,
+    conversation_id: conversationId,
+    sender_id: senderId,
+    sender_role: role,
+    kind,
+    body,
+    order_id: orderId,
+    created_at: tick(),
+    deleted_at: null,
+  };
+  backend.messages.push(m);
+  return m;
+}
+
+function chatEnsure(storeId: string, customerId: string): FakeConversation {
+  let c = backend.conversations.find((x) => x.store_id === storeId && x.customer_id === customerId);
+  if (!c) {
+    c = { id: nextId('conv'), store_id: storeId, customer_id: customerId, customer_read: 0, store_read: 0 };
+    backend.conversations.push(c);
+  }
+  return c;
+}
+
+/** Every order opens (or continues) the chat and puts the order and how to pay at the top of it. */
+function chatOrderNote(o: Order, paymentInfo: string) {
+  const store = need(backend.stores.find((s) => s.id === o.store_id), 'Store not found');
+  const c = chatEnsure(o.store_id, need(o.customer_id, 'Sign in first'));
+  const n = o.items?.length ?? 0;
+  const body =
+    `Order ${o.code} placed: ${n} ${n === 1 ? 'item' : 'items'}, ` +
+    `${o.fulfilment === 'delivery' ? `delivery to ${o.delivery_address}` : 'collect from the business'}. Total ${o.currency} ${o.total}.` +
+    (store.delivery_mode === 'arrange' && o.fulfilment === 'delivery' ? '\nThe delivery price is agreed here in the chat.' : '') +
+    (paymentInfo.trim() ? `\nHow to pay: ${paymentInfo.trim()}` : '\nThe business will tell you how to pay here.') +
+    '\nAfter you pay, tell the business here, with the payment code if you have one.';
+  chatInsert(c.id, null, 'system', 'order', body, o.id);
+}
+
+const partyOf = (c: FakeConversation): 'customer' | 'owner' | null => {
+  const me = uid();
+  if (c.customer_id === me) return 'customer';
+  const st = backend.stores.find((s) => s.id === c.store_id);
+  return st && st.owner_id === me ? 'owner' : null;
+};
+const myConversation = (id: string) => {
+  const c = need(backend.conversations.find((x) => x.id === id), 'You are not part of this chat');
+  const party = need(partyOf(c), 'You are not part of this chat');
+  return { c, party };
+};
+const unreadFor = (c: FakeConversation, party: 'customer' | 'owner') =>
+  backend.messages.filter(
+    (m) =>
+      m.conversation_id === c.id &&
+      !m.deleted_at &&
+      (party === 'customer' ? m.sender_role === 'owner' && m.n > c.customer_read : m.sender_role !== 'owner' && m.n > c.store_read),
+  ).length;
+
+export const chatApi: typeof ChatReal = guard({
+  openChat: async (storeId, customerId) => {
+    const me = uid();
+    need(backend.stores.find((s) => s.id === storeId), 'Store not found');
+    if (customerId && customerId !== me) {
+      const st = backend.stores.find((s) => s.id === storeId)!;
+      if (st.owner_id !== me) throw new AppError('Only customers can start a chat with a business');
+      if (!backend.orders.some((o) => o.store_id === storeId && o.customer_id === customerId)) throw new AppError('This customer has not ordered from you yet');
+      return chatEnsure(storeId, customerId).id;
+    }
+    const profile = backend.profiles.find((p) => p.id === me);
+    if (profile?.role !== 'customer') throw new AppError('Only customers can start a chat with a business');
+    return chatEnsure(storeId, me).id;
+  },
+  listChats: async (storeId) => {
+    const me = uid();
+    if (storeId && backend.stores.find((s) => s.id === storeId)?.owner_id !== me) throw new AppError('You do not own this business');
+    return backend.conversations
+      .filter((c) => {
+        const st = backend.stores.find((s) => s.id === c.store_id);
+        return storeId ? c.store_id === storeId : c.customer_id === me || st?.owner_id === me;
+      })
+      .map((c): ChatSummary & { sort: number } => {
+        const st = need(backend.stores.find((s) => s.id === c.store_id), 'Store not found');
+        const cu = need(backend.profiles.find((p) => p.id === c.customer_id), 'Customer not found');
+        const msgs = backend.messages.filter((m) => m.conversation_id === c.id);
+        const last = msgs[msgs.length - 1];
+        return {
+          id: c.id,
+          store_id: c.store_id,
+          store_name: st.name,
+          store_logo_url: st.logo_url ?? null,
+          store_verified: !!st.verified,
+          customer_id: c.customer_id,
+          customer_name: cu.full_name,
+          customer_code: cu.customer_code ?? null,
+          last_at: last?.created_at ?? '',
+          last_body: !last ? '' : last.deleted_at ? 'Message deleted' : last.body.slice(0, 120),
+          last_sender: last?.sender_role ?? null,
+          unread: unreadFor(c, c.customer_id === me ? 'customer' : 'owner'),
+          sort: last?.n ?? 0,
+        };
+      })
+      .sort((a, b) => b.sort - a.sort)
+      .map(({ sort: _sort, ...row }) => row);
+  },
+  chatUnread: async () => {
+    const me = uid();
+    return backend.conversations.reduce((sum, c) => {
+      const st = backend.stores.find((s) => s.id === c.store_id);
+      if (c.customer_id === me) return sum + unreadFor(c, 'customer');
+      if (st?.owner_id === me) return sum + unreadFor(c, 'owner');
+      return sum;
+    }, 0);
+  },
+  loadChat: async (conversationId, before, limit = 100) => {
+    const { c, party } = myConversation(conversationId);
+    const st = need(backend.stores.find((s) => s.id === c.store_id), 'Store not found');
+    const cu = need(backend.profiles.find((p) => p.id === c.customer_id), 'Customer not found');
+    const all = backend.messages.filter((m) => m.conversation_id === c.id && (!before || m.created_at < before));
+    const page = all.slice(-Math.min(Math.max(limit, 1), 200));
+    const toRow = (m: FakeMessage): ChatMessage => ({
+      id: m.id,
+      sender_role: m.sender_role,
+      kind: m.kind,
+      body: m.deleted_at ? null : m.body,
+      deleted: !!m.deleted_at,
+      mine: m.sender_id === uid(),
+      order_id: m.order_id,
+      order_code: m.order_id ? (backend.orders.find((o) => o.id === m.order_id)?.code ?? null) : null,
+      created_at: m.created_at,
+    });
+    return {
+      conversation: {
+        id: c.id,
+        role: party,
+        store_id: st.id,
+        store_name: st.name,
+        store_logo_url: st.logo_url ?? null,
+        store_verified: !!st.verified,
+        store_payment_info: st.payment_info,
+        store_phone: st.phone,
+        customer_name: cu.full_name,
+        customer_code: cu.customer_code ?? null,
+      },
+      messages: page.map(toRow),
+      has_more: all.length > page.length,
+    } satisfies ChatDetail;
+  },
+  sendChat: async (conversationId, body, opts = {}) => {
+    const { c, party } = myConversation(conversationId);
+    const kind = opts.kind ?? 'text';
+    if (kind === 'payment' && party !== 'customer') throw new AppError('Only the customer can send a payment message');
+    const text = body.trim();
+    if (!text) throw new AppError('Write a message first');
+    if (text.length > 2000) throw new AppError('That message is too long');
+    if (opts.orderId && !backend.orders.some((o) => o.id === opts.orderId && o.store_id === c.store_id && o.customer_id === c.customer_id)) {
+      throw new AppError('That order does not belong to this chat');
+    }
+    const m = chatInsert(c.id, uid(), party, kind, text, opts.orderId ?? null);
+    if (party === 'customer') c.customer_read = m.n;
+    else c.store_read = m.n;
+    return { id: m.id, created_at: m.created_at };
+  },
+  pushMessage: async (messageId) => {
+    backend.pushed.push(messageId);
+  },
+  markChatRead: async (conversationId) => {
+    const { c, party } = myConversation(conversationId);
+    const top = backend.messages.reduce((n, m) => (m.conversation_id === c.id ? Math.max(n, m.n) : n), 0);
+    if (party === 'customer') c.customer_read = top;
+    else c.store_read = top;
+  },
+  deleteChatMessage: async (messageId) => {
+    const m = need(backend.messages.find((x) => x.id === messageId && x.sender_id === uid()), 'You can only delete your own messages');
+    if (m.kind !== 'text' && m.kind !== 'payment') throw new AppError('This message cannot be deleted');
+    m.deleted_at ??= NOW();
+  },
+  reportChat: async (conversationId, reason, messageId) => {
+    const { c, party } = myConversation(conversationId);
+    const why = reason.trim();
+    if (why.length < 5) throw new AppError('Tell us what went wrong, in a few words');
+    if (backend.chatReports.some((r) => r.conversation_id === c.id && r.reporter_id === uid() && (r.status === 'open' || r.status === 'authorized'))) {
+      throw new AppError('You already reported this chat. The AXON team is looking at it.');
+    }
+    backend.chatReports.push({
+      id: nextId('rep'),
+      conversation_id: c.id,
+      reporter_id: uid(),
+      reporter_role: party,
+      message_id: messageId ?? null,
+      reason: why,
+      status: 'open',
+      created_at: NOW(),
+      decided_at: null,
+      decision_note: '',
+    });
+    backend.chatAudit.push({ report_id: backend.chatReports[backend.chatReports.length - 1].id, action: 'report_filed', detail: `by the ${party}`, at: NOW() });
+  },
+  registerPushToken: async (token) => {
+    backend.pushTokens = backend.pushTokens.filter((t) => t.token !== token);
+    backend.pushTokens.push({ token, user_id: uid() });
+  },
+  unregisterPushToken: async (token) => {
+    backend.pushTokens = backend.pushTokens.filter((t) => !(t.token === token && t.user_id === uid()));
+  },
+});
 
 export const oauthApi: typeof OAuthReal = {
   PROVIDER_LABEL: { tribridge: 'TriBridge' },

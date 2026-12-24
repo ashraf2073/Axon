@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 import App from '../App';
 import { useBiz } from '../src/state/biz';
+import { useChatBadge } from '../src/state/chat';
 import { useCart } from '../src/state/cart';
 import { useNet } from '../src/state/net';
 import { useOutbox } from '../src/state/outbox';
@@ -12,6 +13,7 @@ import { useWishlist } from '../src/state/wishlist';
 import { setThemeMode } from '../src/theme';
 import { backend, resetBackend } from './fakeBackend';
 import { resetNet } from './mockNet';
+import { resetPhone } from './mockPush';
 
 /** Waiting for the real 1.6 second splash, then data, needs more than the 1 second default. */
 export const SLOW = { timeout: 8000 };
@@ -19,6 +21,7 @@ export const SLOW = { timeout: 8000 };
 export async function resetAll() {
   resetBackend();
   resetNet();
+  resetPhone();
   await AsyncStorage.clear();
   setThemeMode('dark');
   useNet.setState(useNet.getInitialState(), true);
@@ -28,6 +31,7 @@ export async function resetAll() {
   useCart.setState(useCart.getInitialState(), true);
   useWishlist.setState(useWishlist.getInitialState(), true);
   useBiz.setState(useBiz.getInitialState(), true);
+  useChatBadge.setState(useChatBadge.getInitialState(), true);
 }
 
 export async function giveConsent() {

@@ -3,6 +3,7 @@ import React from 'react';
 import { Alert, View } from 'react-native';
 import { initials } from '../../lib/format';
 import type { CustomerNav } from '../../nav/types';
+import { useChatBadge } from '../../state/chat';
 import { useSession } from '../../state/session';
 import { colors, fonts, fs, radius, tint } from '../../theme';
 import { Badge } from '../../ui/Chips';
@@ -15,6 +16,7 @@ export function MeScreen() {
   const nav = useNavigation<CustomerNav>();
   const profile = useSession((s) => s.profile);
   const signOut = useSession((s) => s.signOut);
+  const unread = useChatBadge((s) => s.unread);
 
   const confirmSignOut = () =>
     Alert.alert('Sign out?', 'You will need your email and password to log in again.', [
@@ -68,6 +70,13 @@ export function MeScreen() {
 
       <SectionTitle title="Account" />
       <MenuRow icon="settings" label="Settings" sub="Profile and password" onPress={() => nav.navigate('Settings')} />
+      <MenuRow
+        icon="message-circle"
+        label="Messages"
+        sub={unread > 0 ? `${unread} new` : 'Chats with the businesses you ordered from'}
+        onPress={() => nav.navigate('Chats')}
+        color={colors.blueLight}
+      />
       <MenuRow icon="package" label="My orders" onPress={() => nav.navigate('Orders')} color={colors.amber} />
       <MenuRow icon="heart" label="Wishlist" onPress={() => nav.navigate('Wishlist')} color={colors.pink} />
 

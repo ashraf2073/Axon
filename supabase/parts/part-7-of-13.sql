@@ -1,4 +1,4 @@
--- AXON database setup, part 7 of 10. Run the parts in order, one at a time.
+-- AXON database setup, part 7 of 13. Run the parts in order, one at a time.
 -- When this part says Success, open the next one. Do not skip any.
 
 create index if not exists axon_verifications_store_idx

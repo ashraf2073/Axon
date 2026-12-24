@@ -162,6 +162,15 @@ export function OrdersScreen() {
                 </Row>
               ) : null}
 
+              <Button
+                title="Chat with the store"
+                icon="message-circle"
+                variant="outline"
+                size="sm"
+                onPress={() => nav.navigate('Chat', { storeId: o.store_id, orderCode: o.code, title: o.store?.name })}
+                style={{ marginTop: 10 }}
+              />
+
               {o.store?.phone ? (
                 <Pressable
                   onPress={() => void openLink(`tel:${o.store!.phone}`)}

@@ -5,10 +5,12 @@ import { claimRole, confirmSignupCode, enterShop as enterShopApi, passwordLogin 
 import { signInWithProvider, type SocialProvider } from '../api/oauth';
 import { listMyStores } from '../api/owner';
 import { clearCache } from '../lib/cache';
+import { disablePush } from '../lib/push';
 import { AppError, friendly, isNetworkError } from '../lib/errors';
 import { supabase } from '../lib/supabase';
 import type { Profile, Role, Store } from '../types';
 import { useCart } from './cart';
+import { useChatBadge } from './chat';
 import { useNet } from './net';
 import { useWishlist } from './wishlist';
 
@@ -285,6 +287,8 @@ export const useSession = create<SessionState>((set, get) => {
 
     signOut: async (scope = 'global') => {
       try {
+        // this phone stops being told about the account that is leaving (while the login still works)
+        await disablePush();
         await supabase.auth.signOut({ scope });
       } finally {
         get().reset();
@@ -295,6 +299,7 @@ export const useSession = create<SessionState>((set, get) => {
       const uid = get().profile?.id;
       useCart.getState().clear();
       useWishlist.getState().clear();
+      useChatBadge.getState().clear();
       void AsyncStorage.removeItem(SNAPSHOT_KEY).catch(() => undefined);
       if (uid) void clearCache(uid);
       set({

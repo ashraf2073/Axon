@@ -123,6 +123,40 @@ jobs:
             console.log("Android versionCode", j.expo.android.versionCode);
           '
 
+      - name: Switch on phone notifications, if Firebase is set up
+        working-directory: ${{ steps.app.outputs.dir }}
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          # Chat messages reach a phone through Firebase. The secret GOOGLE_SERVICES_JSON holds the file
+          # google-services.json from your Firebase project (Project settings, your Android app). It is
+          # optional: without it the app still works and chat still works, only the phone is not nudged.
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "GOOGLE_SERVICES_JSON is not set, so this build has no phone notifications."
+            {
+              echo "### Phone notifications are off in this build"
+              echo "Add the secret GOOGLE_SERVICES_JSON (the google-services.json file from Firebase) and build again. The steps are in README.md under Notifications."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          node -e '
+            const fs = require("fs");
+            let g;
+            try { g = JSON.parse(fs.readFileSync("google-services.json", "utf8")); }
+            catch (e) { console.error("GOOGLE_SERVICES_JSON is not a valid google-services.json file. Paste the whole file, from the first { to the last }."); process.exit(1); }
+            const j = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            const pkg = j.expo.android.package;
+            const ok = Array.isArray(g.client) && g.client.some((c) => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name === pkg);
+            if (!ok) { console.error("This google-services.json is not for the Android app " + pkg + ". In Firebase add an Android app with exactly that package name, then download the file again."); process.exit(1); }
+            j.expo.android.googleServicesFile = "./google-services.json";
+            j.expo.plugins = j.expo.plugins || [];
+            if (!j.expo.plugins.some((p) => (Array.isArray(p) ? p[0] : p) === "expo-notifications")) j.expo.plugins.push("expo-notifications");
+            fs.writeFileSync("app.json", JSON.stringify(j, null, 2) + "\n");
+            console.log("Firebase project " + (g.project_info && g.project_info.project_id) + " is in this build.");
+          '
+          echo "### Phone notifications are on in this build" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Create the Android project
         working-directory: ${{ steps.app.outputs.dir }}
         run: npx expo prebuild --platform android --no-install

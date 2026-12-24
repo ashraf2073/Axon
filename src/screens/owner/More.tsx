@@ -1,6 +1,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React from 'react';
 import type { RootParams } from '../../nav/types';
+import { useChatBadge } from '../../state/chat';
 import { useOutbox } from '../../state/outbox';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
@@ -14,6 +15,7 @@ export function MoreScreen({ navigation }: Props) {
   const count = useSession((s) => s.stores.length);
   const activeId = useSession((s) => s.activeStoreId);
   const uid = useSession((s) => s.profile?.id);
+  const unread = useChatBadge((s) => s.unread);
   const saved = useOutbox((s) => s.items.filter((i) => i.ownerId === uid).length);
   return (
     <Screen>
@@ -24,6 +26,13 @@ export function MoreScreen({ navigation }: Props) {
         sub={`${count} ${count === 1 ? 'business' : 'businesses'}. Add, edit or switch.`}
         onPress={() => navigation.navigate('Businesses')}
         color={colors.pink}
+      />
+      <MenuRow
+        icon="message-circle"
+        label="Customer chats"
+        sub={unread > 0 ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : 'Orders, payments and questions from customers'}
+        onPress={() => navigation.navigate('Chats')}
+        color={colors.green}
       />
       <MenuRow
         icon="check-circle"

@@ -10,3 +10,6 @@ ios/
 .env
 .env.local
 npm-debug.log*
+
+# Firebase file: it is written by the build from a secret
+google-services.json

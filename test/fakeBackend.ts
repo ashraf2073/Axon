@@ -34,6 +34,42 @@ export interface FakeVerification {
   emailed_decided_at: string | null;
 }
 
+export interface FakeConversation {
+  id: string;
+  store_id: string;
+  customer_id: string;
+  /** the highest message number each side has read */
+  customer_read: number;
+  store_read: number;
+}
+
+export interface FakeMessage {
+  id: string;
+  /** running number: messages are ordered and "read up to" by it */
+  n: number;
+  conversation_id: string;
+  sender_id: string | null;
+  sender_role: 'customer' | 'owner' | 'system';
+  kind: 'text' | 'payment' | 'order' | 'system';
+  body: string;
+  order_id: string | null;
+  created_at: string;
+  deleted_at: string | null;
+}
+
+export interface FakeChatReport {
+  id: string;
+  conversation_id: string;
+  reporter_id: string;
+  reporter_role: 'customer' | 'owner';
+  message_id: string | null;
+  reason: string;
+  status: 'open' | 'authorized' | 'dismissed' | 'closed';
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+}
+
 export interface FakeEmail {
   kind: 'submitted' | 'decided';
   to: string;
@@ -75,6 +111,14 @@ export const backend = {
     people: { tribridge: null } as Record<'tribridge', { email: string; name: string } | null>,
     error: '' as string,
   },
+  /** chat: one conversation for each customer and business, its messages, reports and the admin's reads */
+  conversations: [] as FakeConversation[],
+  messages: [] as FakeMessage[],
+  chatReports: [] as FakeChatReport[],
+  chatAudit: [] as { report_id: string; action: string; detail: string; at: string }[],
+  /** phones told about new messages, and the messages the push helper was asked about */
+  pushTokens: [] as { token: string; user_id: string }[],
+  pushed: [] as string[],
   adminCode: 'test-passcode-1234',
   seq: 0,
   /** codes the pretend email service "sent", by email address */
@@ -127,6 +171,12 @@ export function resetBackend() {
   backend.emailsBroken = false;
   backend.location = { access: 'ask', fix: null, settingsOpened: 0 };
   backend.social = { people: { tribridge: null }, error: '' };
+  backend.conversations = [];
+  backend.messages = [];
+  backend.chatReports = [];
+  backend.chatAudit = [];
+  backend.pushTokens = [];
+  backend.pushed = [];
   backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
   backend.walkins = {};

@@ -7,6 +7,7 @@ import { money } from '../lib/format';
 import { getAnalytics } from '../lib/ownerData';
 import { useData } from '../lib/useData';
 import { useBiz } from '../state/biz';
+import { useChatBadge } from '../state/chat';
 import { useActiveStore, useSession } from '../state/session';
 import { colors, fonts, fs, radius, themed, tint } from '../theme';
 import { Chip } from './Chips';
@@ -53,6 +54,7 @@ export function SideTab() {
   const setActiveStore = useSession((s) => s.setActiveStore);
   const version = useBiz((s) => s.version);
   const { data } = useData(() => getAnalytics(store!.id), [store?.id, version], !!store);
+  const unread = useChatBadge((s) => s.unread);
   const [open, setOpen] = useState(false);
   const anim = useRef(new Animated.Value(0)).current;
 
@@ -90,7 +92,7 @@ export function SideTab() {
           <Glass radius={HANDLE_W / 2} intensity={30} style={styles.handle}>
             <View style={styles.handleInner}>
               <Icon name="chevron-right" size={14} color={colors.off} />
-              {orders > 0 ? <View style={styles.handleDot} /> : null}
+              {orders > 0 || unread > 0 ? <View style={styles.handleDot} /> : null}
             </View>
           </Glass>
         </Pressable>
@@ -137,6 +139,11 @@ export function SideTab() {
                 item={{ label: 'Orders', icon: 'inbox', to: { name: 'Sales', params: { segment: 'orders' } } }}
                 badge={orders}
                 onPress={() => go({ name: 'Sales', params: { segment: 'orders' } })}
+              />
+              <Row
+                item={{ label: 'Chats', icon: 'message-circle', to: { name: 'Chats' } }}
+                badge={unread}
+                onPress={() => go({ name: 'Chats' })}
               />
               <Row item={{ label: 'Businesses', icon: 'briefcase', to: { name: 'Businesses' } }} onPress={() => go({ name: 'Businesses' })} />
               <Row item={{ label: 'More', icon: 'menu', to: { name: 'More' } }} onPress={() => go({ name: 'More' })} />

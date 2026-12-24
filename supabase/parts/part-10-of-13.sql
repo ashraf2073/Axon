@@ -1,5 +1,5 @@
--- AXON database setup, part 10 of 10. Run the parts in order, one at a time.
--- When this last part says Success, the database is ready.
+-- AXON database setup, part 10 of 13. Run the parts in order, one at a time.
+-- When this part says Success, open the next one. Do not skip any.
 
 create or replace function public.axon_place_order(
   p_store uuid, p_items jsonb, p_pay_method text,
@@ -87,6 +87,8 @@ begin
 
   update public.axon_orders set total = v_total + v_fee, delivery_fee = v_fee
    where id = v_order.id returning * into v_order;
+  -- the order opens the chat with the business and puts the ways to pay at the top of it
+  perform public.axon_chat_order_note(v_order.id);
   return v_order;
 end $$;
 
@@ -120,3 +122,64 @@ begin
 end $$;
 revoke all on function public.axon_walkin_hit(text, text) from public, anon, authenticated;
 grant execute on function public.axon_walkin_hit(text, text) to service_role;
+
+-- =====================================================================
+-- Version 4: chat between customers and businesses, push notifications,
+-- reports, and what the AXON administrators can read after a report.
+--
+-- Chats are NOT end-to-end encrypted, on purpose. Customers and businesses
+-- read their own chats. The AXON administrators can read a chat (deleted
+-- messages included) only after a report about it was filed and they
+-- authorized it, and every read is written to an audit log.
+-- =====================================================================
+
+-- One conversation for each customer and business pair. Nobody reads these tables directly: the
+-- app goes through the functions below, which check who is asking.
+create table if not exists public.axon_conversations (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.axon_stores (id) on delete cascade,
+  customer_id uuid not null references public.axon_profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  last_message_at timestamptz not null default now(),
+  customer_read_at timestamptz not null default now(),
+  store_read_at timestamptz not null default now(),
+  unique (store_id, customer_id)
+);
+create index if not exists axon_conversations_customer_idx on public.axon_conversations (customer_id, last_message_at desc);
+create index if not exists axon_conversations_store_idx on public.axon_conversations (store_id, last_message_at desc);
+
+-- A message that is deleted is only hidden from the two people in the chat. The text stays, so a
+-- report can still be looked into.
+create table if not exists public.axon_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.axon_conversations (id) on delete cascade,
+  sender_id uuid references auth.users (id) on delete set null,
+  sender_role text not null check (sender_role in ('customer', 'owner', 'system')),
+  kind text not null default 'text' check (kind in ('text', 'payment', 'order', 'system')),
+  body text not null check (char_length(body) between 1 and 2000),
+  order_id uuid references public.axon_orders (id) on delete set null,
+  created_at timestamptz not null default clock_timestamp(),
+  deleted_at timestamptz,
+  deleted_by uuid references auth.users (id) on delete set null,
+  push_sent_at timestamptz
+);
+create index if not exists axon_messages_conv_idx on public.axon_messages (conversation_id, created_at desc);
+create index if not exists axon_messages_sender_idx on public.axon_messages (sender_id, created_at desc);
+
+create table if not exists public.axon_chat_reports (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.axon_conversations (id) on delete cascade,
+  reporter_id uuid references auth.users (id) on delete set null,
+  reporter_role text not null check (reporter_role in ('customer', 'owner')),
+  message_id uuid references public.axon_messages (id) on delete set null,
+  reason text not null check (char_length(reason) between 5 and 1000),
+  status text not null default 'open' check (status in ('open', 'authorized', 'dismissed', 'closed')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decision_note text not null default '',
+  closed_at timestamptz
+);
+-- one live report per person per chat, so a report cannot be used to flood the admins
+create unique index if not exists axon_chat_reports_one_live
+  on public.axon_chat_reports (conversation_id, reporter_id) where status in ('open', 'authorized');
+create index if not exists axon_chat_reports_status_idx on public.axon_chat_reports (status, created_at desc);
