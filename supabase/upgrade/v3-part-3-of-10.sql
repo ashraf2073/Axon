@@ -1,4 +1,4 @@
--- AXON database setup, part 11 of 13. Run the parts in order, one at a time.
+-- AXON database update (version 3), part 3 of 10. Only for a database that already has the earlier parts.
 -- When this part says Success, open the next one. Do not skip any.
 
 

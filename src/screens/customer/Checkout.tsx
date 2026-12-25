@@ -96,6 +96,7 @@ export function CheckoutScreen({ navigation }: Props) {
         fulfilment: order.fulfilment,
         deliveryFee: Number(order.delivery_fee) || 0,
         storeId: order.store_id,
+        orderId: order.id,
       });
     } catch (e) {
       setError(friendly(e));

@@ -70,6 +70,43 @@ export interface FakeChatReport {
   decision_note: string;
 }
 
+export interface FakeSanction {
+  id: string;
+  user_id: string | null;
+  kind: 'restrict' | 'suspend' | 'ban';
+  reason: string;
+  email_key: string;
+  phone_key: string;
+  created_at: string;
+  ends_at: string | null;
+  evade_until: string | null;
+  lifted_at: string | null;
+  lifted_note: string;
+  evasion_of: string | null;
+}
+
+export interface FakeAppeal {
+  id: string;
+  sanction_id: string;
+  user_id: string | null;
+  message: string;
+  status: 'open' | 'granted' | 'denied';
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+}
+
+export interface FakeReview {
+  id: string;
+  store_id: string;
+  customer_id: string;
+  order_id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface FakeEmail {
   kind: 'submitted' | 'decided';
   to: string;
@@ -119,6 +156,12 @@ export const backend = {
   /** phones told about new messages, and the messages the push helper was asked about */
   pushTokens: [] as { token: string; user_id: string }[],
   pushed: [] as string[],
+  /** actions against accounts, requests for a review, and the stars customers gave */
+  sanctions: [] as FakeSanction[],
+  appeals: [] as FakeAppeal[],
+  reviews: [] as FakeReview[],
+  /** orders the customer said "not now" to when asked to rate */
+  skippedReviews: [] as string[],
   adminCode: 'test-passcode-1234',
   seq: 0,
   /** codes the pretend email service "sent", by email address */
@@ -177,6 +220,10 @@ export function resetBackend() {
   backend.chatAudit = [];
   backend.pushTokens = [];
   backend.pushed = [];
+  backend.sanctions = [];
+  backend.appeals = [];
+  backend.reviews = [];
+  backend.skippedReviews = [];
   backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
   backend.walkins = {};
@@ -243,6 +290,8 @@ export function addStore(ownerId: string, over: Partial<Store> = {}): Store {
     delivery_fee: 0,
     delivery_free_over: 0,
     delivery_note: '',
+    rating_avg: 0,
+    rating_count: 0,
     created_at: NOW(),
     ...over,
   };

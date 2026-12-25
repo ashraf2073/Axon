@@ -195,12 +195,21 @@ export type AdminAction =
   | 'decide_chat_report'
   | 'read_chat'
   | 'close_chat_report'
-  | 'chat_audit';
+  | 'chat_audit'
+  | 'find_accounts'
+  | 'list_sanctions'
+  | 'list_appeals'
+  | 'sanction'
+  | 'lift_sanction'
+  | 'decide_appeal';
 
 /** Actions that live in axon_admin_verify rather than axon_admin. */
 const VERIFY_ACTIONS: AdminAction[] = ['list_verifications', 'decide_verification'];
 /** Actions that live in axon_admin_chat: reports about chats, and reading a chat once a report is authorized. */
 const CHAT_ACTIONS: AdminAction[] = ['list_chat_reports', 'decide_chat_report', 'read_chat', 'close_chat_report', 'chat_audit'];
+
+/** Actions that live in axon_admin_moderate: ban, suspend, restrict, and the review requests. */
+const MODERATE_ACTIONS: AdminAction[] = ['find_accounts', 'list_sanctions', 'list_appeals', 'sanction', 'lift_sanction', 'decide_appeal'];
 
 const ADMIN_ERRORS: Record<string, string> = {
   bad_code: 'Wrong passcode.',
@@ -211,6 +220,10 @@ const ADMIN_ERRORS: Record<string, string> = {
   expired: 'This request is older than 30 days, so it counts as declined. The owner can apply again.',
   already_decided: 'This request was already decided.',
   not_authorized: 'A chat can only be read after its report is authorized.',
+  already_sanctioned: 'This account already has an equal or stronger action. Lift it first, or choose a stronger one.',
+  no_account: 'That account no longer exists.',
+  reason_needed: 'Write the reason, at least 5 characters. The person will read it.',
+  days_needed: 'Choose how many days the suspension lasts.',
   unknown_action: 'The app and the database are out of sync. Run supabase/schema.sql again.',
 };
 
@@ -220,7 +233,13 @@ export async function adminCall<T = unknown>(
   action: AdminAction,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  const fn = CHAT_ACTIONS.includes(action) ? 'axon_admin_chat' : VERIFY_ACTIONS.includes(action) ? 'axon_admin_verify' : 'axon_admin';
+  const fn = CHAT_ACTIONS.includes(action)
+    ? 'axon_admin_chat'
+    : MODERATE_ACTIONS.includes(action)
+      ? 'axon_admin_moderate'
+      : VERIFY_ACTIONS.includes(action)
+        ? 'axon_admin_verify'
+        : 'axon_admin';
   const res = await supabase.rpc(fn, {
     p_code: code,
     p_action: action,

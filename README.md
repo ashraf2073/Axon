@@ -20,8 +20,10 @@ Stack: Expo SDK 58 (React Native 0.88, TypeScript) and Supabase (Postgres, Auth,
    GitHub secret `ADMIN_PASSCODE` (8 to 64 characters), then run Actions, "Set admin passcode". Only a hash reaches the
    database. Until you do, nobody can open the admin panel. Running the file again never changes the passcode.
    Pasting from a phone: the SQL Editor takes at most 20,000 characters per paste and `schema.sql` is longer. Use the
-   small files in `supabase/parts` instead (`part-1-of-8.sql` to `part-8-of-8.sql`): paste and Run each one, in order,
+   small files in `supabase/parts` instead (`part-1-of-18.sql` to `part-18-of-18.sql`): paste and Run each one, in order,
    in a new query. Together they are exactly `schema.sql`. After changing `schema.sql`, run `node scripts/split-schema.mjs`.
+   If the first 9 parts were already run on your project, run only the files in `supabase/upgrade` (`v3-part-1-of-10.sql`
+   to `v3-part-10-of-10.sql`), in order. Every file is safe to run again.
 3. In Supabase, open SQL Editor, New query, paste the whole file, press Run. It is safe to run again after updates.
 4. Authentication, Providers, Email: "Confirm email" can be on or off. The app works either way. When it is on, a new
    person is asked for a code from the email right after signing up (see step 5).
@@ -178,8 +180,7 @@ before you build.
 
 ## 7. Version 2: shops near me, the verified tick, TriBridge
 
-**Update an existing project:** in the Supabase SQL Editor run `supabase/parts/part-6-of-8.sql`, `part-7-of-8.sql` and
-`part-8-of-8.sql`, in that order (parts 1 to 5 did not change). A new project runs all 8.
+Version 2 is part of the files in step 1 (`supabase/parts` for a new project, `supabase/upgrade` to update one).
 
 * **Shops near me.** Owners pin their business with the phone's location when they create it (nothing typed). A
   customer opens "Near me", allows location once, and sees every matching shop nearest first. The search words match a
@@ -200,6 +201,53 @@ before you build.
 * **Sign in with TriBridge** is a custom OpenID Connect provider named `tribridge` pointed at your TriBridge ID
   project. It needs the redirect address `axon://auth-callback` added under Authentication, URL Configuration,
   Redirect URLs. The button shows the real TriBridge logo from `assets/tribridge-logo.png`. There is no Google sign-in.
+
+## 8. Version 3 and 4: in the shop, delivery, chat, notifications
+
+* **In the shop or online.** A customer first says where they are. In the shop they pick the shop, then give only a
+  name, a phone number and a password or PIN. The phone number is the identity (254 form, so 0712 345 678 and
+  +254712345678 are the same person), each customer gets an ID like `C-1A2B3C`, and a wrong password locks that account
+  for a while. A person in a shop always collects (no delivery) and is logged out a few seconds after ordering, on that
+  phone only. Online customers stay logged in. There is no self-service recovery of a walk-in password: ask the shop.
+  This needs the `axon-walkin` function (see "Deploy functions").
+* **Delivery per shop.** Each shop chooses none, free or paid delivery, a fee, a free-over amount and a note.
+* **Chat.** Every order opens a chat between the customer and the business, with the order and how to pay at the top
+  and an "I have paid" button that sends the payment code. Chats are not end-to-end encrypted. An administrator can read
+  a chat only after a report is filed and authorized in Admin, Chat reports; every read is logged and closing the report
+  ends the access. Chats are fetched every few seconds, not pushed live.
+* **Notifications.** New messages and orders send a high-priority phone alert through Firebase. One time: create a
+  Firebase project, add an Android app with the package `com.tribridge.axon`, put the `google-services.json` file in the
+  repository secret `GOOGLE_SERVICES_JSON`, put a service-account key (JSON) in the secret `FIREBASE_SERVICE_ACCOUNT`,
+  run "Deploy functions", then "Build Android APK". Without these secrets the app builds and works, just without alerts.
+  On some phones the battery settings must allow AXON to run in the background.
+* **Deploy functions.** Add the secrets `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`, then run Actions, "Deploy functions".
+  It deploys `axon-verify`, `axon-walkin` and `axon-push` and checks each one answers.
+
+## 9. Version 5: bans, suspensions, restrictions, reviews and star ratings
+
+Run the files in `supabase/upgrade` (or all of `supabase/parts` on a new project). Then, in the app, open Admin and
+unlock it; "Accounts" has the review requests, a search, and the actions in force.
+
+* **Three actions, always with a reason the person reads.**
+  * Restrict: the person can sign in and look around but cannot order, message, rate or change anything. A restricted
+    business stays listed and takes no new orders.
+  * Suspend: closed for the days you choose (1 to 365), then it opens by itself. A suspended business is hidden from
+    customers.
+  * Ban: closed until you lift it. A banned business is hidden from customers.
+  A stronger action replaces a weaker one; an equal or weaker one is refused.
+* **Same email or phone within 30 days.** A suspension or ban remembers the account's email and phone number for 30 days
+  from when it started. A new account made with the same phone number, or the same mailbox (`+tag` and Gmail dots are
+  ignored), in that time is created already banned, so the person can still sign in and ask for a review. A restriction
+  does not do this. The check happens when an account is created. Shop-counter accounts match on the phone number only.
+* **Review requests.** A banned, suspended or restricted person sees the reason and a form to ask for a review. One
+  request can be open per action; after a refusal they can ask again after 7 days, up to 5 times. In Admin, Accounts,
+  press Grant (lifts the action at once) or Deny, with an optional note the person reads. Admin can also lift any action.
+* **Star ratings.** After an order is complete the customer is asked "How was <shop>?" (1 to 5 stars and optional words;
+  Not now skips it for that order). A person in a shop is asked right after ordering. They can rate or change a rating
+  later from Orders. Each customer counts once per business with their newest rating. Everyone sees the stars on shop
+  lists and the shop page, and the reviews screen shows the score, how the stars are spread and the newest reviews with
+  first names only. Owners see the same under More, Customer reviews. There is no admin tool to hide a review yet.
+* **Not built yet.** Emails about a ban, suspension, lifting or a review answer: the person sees it in the app only.
 
 ## Known limits
 

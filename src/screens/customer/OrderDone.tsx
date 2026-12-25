@@ -1,7 +1,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { autoLogout, autoLogoutHeld } from '../../lib/autoLogout';
+import { autoLogout, autoLogoutHeld, holdAutoLogout } from '../../lib/autoLogout';
 import { payLabel } from '../../lib/content';
 import { money } from '../../lib/format';
 import { enablePush } from '../../lib/push';
@@ -10,6 +10,7 @@ import { useSession } from '../../state/session';
 import { colors, tint } from '../../theme';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Fields';
+import { RateForm } from '../../ui/RateForm';
 import { Icon } from '../../ui/Icon';
 import { Card, Row } from '../../ui/Layout';
 import { Screen } from '../../ui/Screen';
@@ -18,13 +19,24 @@ import { Text } from '../../ui/Text';
 type Props = NativeStackScreenProps<RootParams, 'OrderDone'>;
 
 export function OrderDoneScreen({ route, navigation }: Props) {
-  const { code, total, currency, storeName, payMethod, fulfilment, deliveryFee, storeId } = route.params;
+  const { code, total, currency, storeName, payMethod, fulfilment, deliveryFee, storeId, orderId } = route.params;
   const signOut = useSession((s) => s.signOut);
   // someone who joined in the shop is on a shared phone: they are logged out after ordering
   const walkin = useSession((s) => !!s.profile?.walkin);
   const [left, setLeft] = useState(autoLogout.seconds);
   const [tick, setTick] = useState(0);
   const [leaving, setLeaving] = useState(false);
+  // a person in the shop is asked for stars right away, because they are logged out in a moment
+  const [rated, setRated] = useState<'no' | 'sent' | 'skipped'>('no');
+  const release = useRef<(() => void) | null>(null);
+  const holdWhileRating = () => {
+    if (!release.current) release.current = holdAutoLogout();
+  };
+  const letGo = () => {
+    release.current?.();
+    release.current = null;
+  };
+  useEffect(() => letGo, []);
 
   const logOut = useCallback(() => {
     setLeaving(true);
@@ -102,6 +114,28 @@ export function OrderDoneScreen({ route, navigation }: Props) {
           </Text>
         </Row>
       </Card>
+
+      {walkin && orderId && rated === 'no' ? (
+        <Card style={{ marginBottom: 14 }}>
+          <Text v="h3" center style={{ marginBottom: 10 }}>
+            How was {storeName} today?
+          </Text>
+          <RateForm
+            orderId={orderId}
+            storeName={storeName}
+            onTouch={holdWhileRating}
+            onDone={(result) => {
+              letGo();
+              setRated(result);
+            }}
+          />
+        </Card>
+      ) : null}
+      {walkin && rated === 'sent' ? (
+        <Text v="small" center color={colors.green} style={{ marginBottom: 12 }}>
+          Thank you. Your rating is saved.
+        </Text>
+      ) : null}
 
       {storeId ? (
         <Button title="Open the chat to pay" icon="message-circle" onPress={openChat} style={{ marginBottom: 12 }} />

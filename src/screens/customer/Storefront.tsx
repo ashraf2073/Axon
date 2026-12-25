@@ -21,6 +21,7 @@ import { Header, Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { VerifiedTick } from '../../ui/Verified';
+import { RatingLine } from '../../ui/Stars';
 
 type Props = NativeStackScreenProps<RootParams, 'Storefront'>;
 
@@ -89,6 +90,15 @@ export function StorefrontScreen({ navigation, route }: Props) {
                     Verified by AXON
                   </Text>
                 ) : null}
+                <Pressable
+                  onPress={() => navigation.navigate('Reviews', { storeId: s.id, storeName: s.name })}
+                  accessibilityRole="button"
+                  accessibilityLabel="See reviews"
+                  hitSlop={6}
+                  style={{ marginVertical: 2 }}
+                >
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} size={15} empty="No reviews yet" />
+                </Pressable>
                 {s.location ? (
                   <Row gap={6}>
                     <Icon name="map-pin" size={13} color={colors.muted} />

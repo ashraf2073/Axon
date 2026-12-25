@@ -2170,3 +2170,682 @@ grant execute on function
 grant execute on function public.axon_push_targets(uuid, uuid), public.axon_push_forget(text[]) to service_role;
 -- Signed-out screens: the admin door (it checks the passcode itself).
 grant execute on function public.axon_admin_chat(text, text, jsonb) to anon, authenticated;
+
+-- =====================================================================
+-- Version 5: ban, suspend and restrict accounts, review requests, and star
+-- ratings for businesses.
+--
+-- restrict = the person can sign in and look around but cannot change anything
+--            (no orders, messages, products, sales or reviews).
+-- suspend  = the account is closed for a number of days, then opens again by itself.
+-- ban      = the account is closed until the AXON team lifts it.
+-- A new account that uses the email address or phone number of an account that was banned or
+-- suspended in the last 30 days is created banned. Everybody can ask for a review.
+-- =====================================================================
+
+-- A phone number as digits with the country code, the same way the app and the axon-walkin
+-- function write it (Kenya is the default). Empty when it cannot be a phone number.
+create or replace function public.axon_phone_key(p text) returns text
+language plpgsql immutable set search_path = public, pg_temp as $$
+declare
+  v_raw text := trim(coalesce(p, ''));
+  v_d text := regexp_replace(trim(coalesce(p, '')), '[^0-9]', '', 'g');
+begin
+  if v_d = '' then return ''; end if;
+  if left(v_raw, 1) = '+' then
+    null;
+  elsif left(v_raw, 2) = '00' then
+    v_d := substr(v_d, 3);
+  elsif left(v_d, 1) = '0' and length(v_d) = 10 then
+    v_d := '254' || substr(v_d, 2);
+  elsif length(v_d) = 9 and left(v_d, 1) in ('1', '7') then
+    v_d := '254' || v_d;
+  end if;
+  return case when v_d ~ '^[0-9]{9,15}$' then v_d else '' end;
+end $$;
+
+-- An email address as the mailbox it really is: lower case, without a "+tag", and for Gmail
+-- without dots, so name+shop@gmail.com and n.ame@gmail.com are the same mailbox as name@gmail.com.
+create or replace function public.axon_email_key(p text) returns text
+language plpgsql immutable set search_path = public, pg_temp as $$
+declare
+  v_e text := lower(trim(coalesce(p, '')));
+  v_at int := position('@' in v_e);
+  v_local text;
+  v_domain text;
+begin
+  if v_at < 2 then return ''; end if;
+  v_local := split_part(substr(v_e, 1, v_at - 1), '+', 1);
+  v_domain := substr(v_e, v_at + 1);
+  if v_domain in ('gmail.com', 'googlemail.com') then
+    v_local := replace(v_local, '.', '');
+    v_domain := 'gmail.com';
+  end if;
+  return case when v_local = '' then '' else v_local || '@' || v_domain end;
+end $$;
+
+-- Every action taken against an account. The row stays when the account is deleted, because the
+-- 30 day rule for the same email or phone number must still work.
+create table if not exists public.axon_sanctions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users (id) on delete set null,
+  kind text not null check (kind in ('restrict', 'suspend', 'ban')),
+  reason text not null check (char_length(reason) between 5 and 500),
+  email_key text not null default '',
+  phone_key text not null default '',
+  created_at timestamptz not null default now(),
+  ends_at timestamptz,
+  -- until when a new account with the same email or phone number is banned too (ban and suspend only)
+  evade_until timestamptz,
+  lifted_at timestamptz,
+  lifted_note text not null default '',
+  -- set when the action was made automatically because a new account matched an earlier one
+  evasion_of uuid references public.axon_sanctions (id) on delete set null,
+  emailed_at timestamptz,
+  check (kind <> 'suspend' or ends_at is not null),
+  check (kind <> 'ban' or ends_at is null)
+);
+create index if not exists axon_sanctions_user_idx on public.axon_sanctions (user_id) where lifted_at is null;
+create index if not exists axon_sanctions_email_idx on public.axon_sanctions (email_key) where email_key <> '';
+create index if not exists axon_sanctions_phone_idx on public.axon_sanctions (phone_key) where phone_key <> '';
+
+create table if not exists public.axon_appeals (
+  id uuid primary key default gen_random_uuid(),
+  sanction_id uuid not null references public.axon_sanctions (id) on delete cascade,
+  user_id uuid references auth.users (id) on delete set null,
+  message text not null check (char_length(message) between 10 and 1000),
+  status text not null default 'open' check (status in ('open', 'granted', 'denied')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decision_note text not null default ''
+);
+create unique index if not exists axon_appeals_one_open on public.axon_appeals (sanction_id) where status = 'open';
+create index if not exists axon_appeals_status_idx on public.axon_appeals (status, created_at desc);
+
+alter table public.axon_sanctions enable row level security;
+alter table public.axon_appeals enable row level security;
+revoke all on public.axon_sanctions, public.axon_appeals from public, anon, authenticated;
+
+-- How an account stands right now: good, restricted, suspended or banned (the strongest live action).
+create or replace function public.axon_standing(p_user uuid) returns text
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select case max(case s.kind when 'ban' then 3 when 'suspend' then 2 else 1 end)
+             when 3 then 'banned' when 2 then 'suspended' when 1 then 'restricted' end
+      from public.axon_sanctions s
+     where s.user_id = p_user and s.lifted_at is null and (s.ends_at is null or s.ends_at > now())
+  ), 'good')
+$$;
+
+-- A business is hidden from customers while its owner is suspended or banned.
+create or replace function public.axon_owner_visible(p_owner uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select not exists (
+    select 1 from public.axon_sanctions s
+     where s.user_id = p_owner and s.kind in ('suspend', 'ban')
+       and s.lifted_at is null and (s.ends_at is null or s.ends_at > now()))
+$$;
+create or replace function public.axon_store_visible(p_store uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((select public.axon_owner_visible(s.owner_id) from public.axon_stores s where s.id = p_store), false)
+$$;
+
+drop policy if exists axon_stores_select on public.axon_stores;
+create policy axon_stores_select on public.axon_stores
+  for select to authenticated
+  using (owner_id = (select auth.uid()) or public.axon_owner_visible(owner_id));
+drop policy if exists axon_products_select on public.axon_products;
+create policy axon_products_select on public.axon_products
+  for select to authenticated
+  using ((active and public.axon_store_visible(store_id)) or public.axon_is_owner(store_id));
+
+-- The gate on every change a person can make. It looks at who is asking (auth.uid()), so it also
+-- holds for the functions the app calls. Work done by the server itself (no signed-in person) and
+-- the clean-up when an account is deleted are not stopped.
+create or replace function public.axon_guard_write() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_standing text;
+begin
+  if auth.uid() is not null and not (tg_op = 'DELETE' and pg_trigger_depth() > 1) then
+    v_standing := public.axon_standing(auth.uid());
+    if v_standing <> 'good' then
+      raise exception '%', case v_standing
+        when 'restricted' then 'Your account is restricted, so you cannot make changes right now. You can still look around and ask for a review.'
+        when 'suspended' then 'Your account is suspended. You can ask for a review.'
+        else 'Your account is banned. You can ask for a review.' end;
+    end if;
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+
+-- Nobody can order from a business whose owner is under any action.
+create or replace function public.axon_guard_order_target() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_owner uuid;
+begin
+  select owner_id into v_owner from public.axon_stores where id = new.store_id;
+  if v_owner is not null and public.axon_standing(v_owner) <> 'good' then
+    raise exception 'This business cannot take orders right now.';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists axon_guard_stores on public.axon_stores;
+create trigger axon_guard_stores before insert or update or delete on public.axon_stores
+  for each row execute function public.axon_guard_write();
+drop trigger if exists axon_guard_products on public.axon_products;
+create trigger axon_guard_products before insert or update or delete on public.axon_products
+  for each row execute function public.axon_guard_write();
+drop trigger if exists axon_guard_expenses on public.axon_expenses;
+create trigger axon_guard_expenses before insert or update or delete on public.axon_expenses
+  for each row execute function public.axon_guard_write();
+drop trigger if exists axon_guard_sales on public.axon_sales;
+create trigger axon_guard_sales before insert or update on public.axon_sales
+  for each row execute function public.axon_guard_write();
+drop trigger if exists axon_guard_orders on public.axon_orders;
+create trigger axon_guard_orders before insert or update on public.axon_orders
+  for each row execute function public.axon_guard_write();
+drop trigger if exists axon_guard_order_target on public.axon_orders;
+create trigger axon_guard_order_target before insert on public.axon_orders
+  for each row execute function public.axon_guard_order_target();
+drop trigger if exists axon_guard_messages on public.axon_messages;
+create trigger axon_guard_messages before insert on public.axon_messages
+  for each row execute function public.axon_guard_write();
+drop trigger if exists axon_guard_verifications on public.axon_verifications;
+create trigger axon_guard_verifications before insert on public.axon_verifications
+  for each row execute function public.axon_guard_write();
+
+-- A new account that matches a banned or suspended one (same mailbox or same phone number, within
+-- 30 days) is banned from the start. It can still sign in to see why and to ask for a review.
+create or replace function public.axon_check_evasion(p_user uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  p public.axon_profiles;
+  v_email text;
+  v_phone text;
+  v_hit public.axon_sanctions;
+begin
+  select * into p from public.axon_profiles where id = p_user;
+  if not found then return; end if;
+  -- people who joined in a shop have a private address made from the phone number: only the phone counts
+  v_email := case when p.walkin then '' else public.axon_email_key(p.email) end;
+  v_phone := public.axon_phone_key(p.phone);
+  if v_email = '' and v_phone = '' then return; end if;
+  select * into v_hit from public.axon_sanctions s
+   where s.kind in ('ban', 'suspend') and s.lifted_at is null and s.evade_until > now()
+     and s.user_id is distinct from p_user
+     and ((v_email <> '' and s.email_key = v_email) or (v_phone <> '' and s.phone_key = v_phone))
+   order by s.created_at desc limit 1;
+  if not found then return; end if;
+  insert into public.axon_sanctions (user_id, kind, reason, email_key, phone_key, evade_until, evasion_of)
+  values (p_user, 'ban',
+          'This account uses an email address or phone number from an account that was banned or suspended in the last 30 days.',
+          v_email, v_phone, now() + interval '30 days', coalesce(v_hit.evasion_of, v_hit.id));
+end $$;
+
+create or replace function public.axon_new_user() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_role text := case when new.raw_user_meta_data ->> 'axon_role' = 'owner' then 'owner' else 'customer' end;
+begin
+  insert into public.axon_profiles (id, role, full_name, phone, email, walkin, customer_code)
+  values (
+    new.id,
+    v_role,
+    left(coalesce(nullif(new.raw_user_meta_data ->> 'full_name', ''), new.raw_user_meta_data ->> 'name', ''), 80),
+    left(coalesce(new.raw_user_meta_data ->> 'phone', ''), 30),
+    lower(coalesce(new.email, '')),
+    v_role = 'customer' and coalesce(new.raw_user_meta_data ->> 'axon_walkin', '') = 'true',
+    case when v_role = 'customer' then public.axon_customer_code() end
+  )
+  on conflict (id) do nothing;
+  perform public.axon_check_evasion(new.id);
+  return new;
+end $$;
+
+-- What the signed-in person sees about their own account: how it stands, why, until when, and
+-- where their request for a review is.
+create or replace function public.axon_my_standing() returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_uid uuid := auth.uid();
+  v_list jsonb;
+begin
+  if v_uid is null then
+    return jsonb_build_object('standing', 'good', 'sanctions', '[]'::jsonb);
+  end if;
+  select coalesce(jsonb_agg(x.j order by x.lvl desc, x.created desc), '[]'::jsonb) into v_list
+  from (
+    select s.created_at as created,
+           case s.kind when 'ban' then 3 when 'suspend' then 2 else 1 end as lvl,
+           jsonb_build_object(
+             'id', s.id, 'kind', s.kind, 'reason', s.reason, 'created_at', s.created_at, 'ends_at', s.ends_at,
+             'evasion', s.evasion_of is not null,
+             'appeal', (select jsonb_build_object('id', a.id, 'status', a.status, 'message', a.message,
+                                                  'created_at', a.created_at, 'decided_at', a.decided_at,
+                                                  'decision_note', a.decision_note)
+                          from public.axon_appeals a where a.sanction_id = s.id
+                         order by a.created_at desc limit 1),
+             'next_appeal_at', (select a.decided_at + interval '7 days' from public.axon_appeals a
+                                 where a.sanction_id = s.id and a.status = 'denied'
+                                 order by a.created_at desc limit 1),
+             'can_appeal', not exists (select 1 from public.axon_appeals a where a.sanction_id = s.id and a.status = 'open')
+                           and not exists (select 1 from public.axon_appeals a
+                                            where a.sanction_id = s.id and a.status = 'denied'
+                                              and a.decided_at > now() - interval '7 days')
+                           and (select count(*) from public.axon_appeals a where a.sanction_id = s.id) < 5
+           ) as j
+      from public.axon_sanctions s
+     where s.user_id = v_uid and s.lifted_at is null and (s.ends_at is null or s.ends_at > now())
+  ) x;
+  return jsonb_build_object('standing', public.axon_standing(v_uid), 'sanctions', v_list);
+end $$;
+
+-- "I think this is a mistake": a request for a review of one action.
+create or replace function public.axon_appeal_request(p_sanction uuid, p_message text) returns uuid
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  s public.axon_sanctions;
+  v_msg text := trim(coalesce(p_message, ''));
+  v_last public.axon_appeals;
+  v_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into s from public.axon_sanctions
+   where id = p_sanction and user_id = auth.uid() and lifted_at is null and (ends_at is null or ends_at > now());
+  if not found then raise exception 'There is nothing to review here.'; end if;
+  if char_length(v_msg) < 10 then raise exception 'Tell us why, in a few words (at least 10 characters).'; end if;
+  if char_length(v_msg) > 1000 then raise exception 'Keep it under 1000 characters.'; end if;
+  if exists (select 1 from public.axon_appeals where sanction_id = s.id and status = 'open') then
+    raise exception 'You already asked for a review. We will answer here.';
+  end if;
+  if (select count(*) from public.axon_appeals where sanction_id = s.id) >= 5 then
+    raise exception 'You have used all the review requests for this action. Please contact us.';
+  end if;
+  select * into v_last from public.axon_appeals
+   where sanction_id = s.id and status = 'denied' order by created_at desc limit 1;
+  if found and v_last.decided_at > now() - interval '7 days' then
+    raise exception 'You can ask again after %.', to_char(v_last.decided_at + interval '7 days', 'DD Mon YYYY');
+  end if;
+  insert into public.axon_appeals (sanction_id, user_id, message) values (s.id, auth.uid(), v_msg) returning id into v_id;
+  return v_id;
+end $$;
+
+-- Admin side. The passcode is checked (and wrong guesses locked out) by axon_admin itself.
+create or replace function public.axon_admin_moderate(p_code text, p_action text, p_args jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_gate jsonb;
+  v_data jsonb;
+  v_q text := lower(trim(coalesce(p_args ->> 'q', '')));
+  v_digits text;
+  v_phone text;
+  v_user uuid;
+  v_id uuid;
+  v_kind text := p_args ->> 'kind';
+  v_days int;
+  v_reason text := trim(coalesce(p_args ->> 'reason', ''));
+  v_note text := left(trim(coalesce(p_args ->> 'note', '')), 500);
+  v_level int;
+  v_prof public.axon_profiles;
+  v_sanc public.axon_sanctions;
+  v_app public.axon_appeals;
+  v_row public.axon_sanctions;
+begin
+  v_gate := public.axon_admin(p_code, 'login', '{}'::jsonb);
+  if not coalesce((v_gate ->> 'ok')::boolean, false) then return v_gate; end if;
+
+  if p_action = 'find_accounts' then
+    if char_length(v_q) < 3 then return jsonb_build_object('ok', false, 'error', 'bad_request'); end if;
+    v_digits := regexp_replace(v_q, '[^0-9]', '', 'g');
+    v_phone := public.axon_phone_key(v_q);
+    select coalesce(jsonb_agg(r.j order by r.at desc), '[]'::jsonb) into v_data
+      from (select p.created_at as at,
+                   jsonb_build_object(
+                     'id', p.id, 'role', p.role, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone,
+                     'customer_code', p.customer_code, 'walkin', p.walkin, 'created_at', p.created_at,
+                     'standing', public.axon_standing(p.id),
+                     'stores', coalesce((select jsonb_agg(s.name order by s.name) from public.axon_stores s where s.owner_id = p.id), '[]'::jsonb),
+                     'actions', (select count(*) from public.axon_sanctions x where x.user_id = p.id)) as j
+              from public.axon_profiles p
+             where lower(p.full_name) like '%' || v_q || '%'
+                or lower(p.email) like '%' || v_q || '%'
+                or (v_phone <> '' and public.axon_phone_key(p.phone) = v_phone)
+                or (length(v_digits) >= 6 and regexp_replace(p.phone, '[^0-9]', '', 'g') like '%' || v_digits || '%')
+                or lower(coalesce(p.customer_code, '')) = v_q
+                or exists (select 1 from public.axon_stores s
+                            where s.owner_id = p.id and (lower(s.name) like '%' || v_q || '%' or lower(s.code) = v_q))
+             order by p.created_at desc limit 20) r;
+    return jsonb_build_object('ok', true, 'data', v_data);
+
+  elsif p_action = 'list_sanctions' then
+    select coalesce(jsonb_agg(r.j order by r.live desc, r.at desc), '[]'::jsonb) into v_data
+      from (select s.created_at as at,
+                   (s.lifted_at is null and (s.ends_at is null or s.ends_at > now())) as live,
+                   jsonb_build_object(
+                     'id', s.id, 'kind', s.kind, 'reason', s.reason, 'created_at', s.created_at, 'ends_at', s.ends_at,
+                     'lifted_at', s.lifted_at, 'lifted_note', s.lifted_note, 'evade_until', s.evade_until,
+                     'evasion', s.evasion_of is not null,
+                     'live', (s.lifted_at is null and (s.ends_at is null or s.ends_at > now())),
+                     'user_id', s.user_id, 'full_name', coalesce(p.full_name, ''), 'role', p.role,
+                     'email', coalesce(nullif(p.email, ''), s.email_key), 'phone', coalesce(nullif(p.phone, ''), s.phone_key),
+                     'account_deleted', s.user_id is null,
+                     'open_appeals', (select count(*) from public.axon_appeals a where a.sanction_id = s.id and a.status = 'open')) as j
+              from public.axon_sanctions s
+              left join public.axon_profiles p on p.id = s.user_id
+             where (s.lifted_at is null and (s.ends_at is null or s.ends_at > now()))
+                or greatest(s.created_at, coalesce(s.lifted_at, s.ends_at, s.created_at)) > now() - interval '30 days'
+             order by s.created_at desc limit 200) r;
+    return jsonb_build_object('ok', true, 'data', v_data);
+
+  elsif p_action = 'list_appeals' then
+    select coalesce(jsonb_agg(r.j order by (r.j ->> 'status') = 'open' desc, r.at desc), '[]'::jsonb) into v_data
+      from (select a.created_at as at,
+                   jsonb_build_object(
+                     'id', a.id, 'status', a.status, 'message', a.message, 'created_at', a.created_at,
+                     'decided_at', a.decided_at, 'decision_note', a.decision_note,
+                     'sanction_id', s.id, 'kind', s.kind, 'reason', s.reason, 'sanction_at', s.created_at, 'ends_at', s.ends_at,
+                     'evasion', s.evasion_of is not null,
+                     'full_name', coalesce(p.full_name, ''), 'role', p.role,
+                     'email', coalesce(nullif(p.email, ''), s.email_key), 'phone', coalesce(nullif(p.phone, ''), s.phone_key)) as j
+              from public.axon_appeals a
+              join public.axon_sanctions s on s.id = a.sanction_id
+              left join public.axon_profiles p on p.id = s.user_id
+             where a.status = 'open' or a.decided_at > now() - interval '60 days'
+             order by a.created_at desc limit 200) r;
+    return jsonb_build_object('ok', true, 'data', v_data);
+  end if;
+
+  begin
+    v_id := (p_args ->> 'id')::uuid;
+    v_user := (p_args ->> 'user_id')::uuid;
+    v_days := nullif(p_args ->> 'days', '')::int;
+  exception when others then
+    return jsonb_build_object('ok', false, 'error', 'bad_request');
+  end;
+
+  if p_action = 'sanction' then
+    if v_kind is null or v_kind not in ('restrict', 'suspend', 'ban') or v_user is null then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end if;
+    if char_length(v_reason) < 5 or char_length(v_reason) > 500 then
+      return jsonb_build_object('ok', false, 'error', 'reason_needed');
+    end if;
+    if v_days is not null and v_days not between 1 and 365 then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end if;
+    if v_kind = 'suspend' and v_days is null then
+      return jsonb_build_object('ok', false, 'error', 'days_needed');
+    end if;
+    select * into v_prof from public.axon_profiles where id = v_user;
+    if not found then return jsonb_build_object('ok', false, 'error', 'no_account'); end if;
+    v_level := case v_kind when 'ban' then 3 when 'suspend' then 2 else 1 end;
+    if exists (select 1 from public.axon_sanctions s
+                where s.user_id = v_user and s.lifted_at is null and (s.ends_at is null or s.ends_at > now())
+                  and (case s.kind when 'ban' then 3 when 'suspend' then 2 else 1 end) >= v_level) then
+      return jsonb_build_object('ok', false, 'error', 'already_sanctioned');
+    end if;
+    -- a stronger action replaces the weaker ones that are still running
+    update public.axon_sanctions s
+       set lifted_at = now(), lifted_note = 'Replaced by a ' || v_kind
+     where s.user_id = v_user and s.lifted_at is null and (s.ends_at is null or s.ends_at > now());
+    insert into public.axon_sanctions (user_id, kind, reason, email_key, phone_key, ends_at, evade_until)
+    values (v_user, v_kind, v_reason,
+            case when v_prof.walkin then '' else public.axon_email_key(v_prof.email) end,
+            public.axon_phone_key(v_prof.phone),
+            case when v_kind = 'ban' then null when v_days is not null then now() + make_interval(days => v_days) end,
+            case when v_kind in ('ban', 'suspend') then now() + interval '30 days' end)
+    returning * into v_row;
+    return jsonb_build_object('ok', true, 'data', jsonb_build_object('id', v_row.id, 'kind', v_row.kind, 'ends_at', v_row.ends_at));
+
+  elsif p_action = 'lift_sanction' then
+    select * into v_sanc from public.axon_sanctions where id = v_id for update;
+    if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+    if v_sanc.lifted_at is not null or (v_sanc.ends_at is not null and v_sanc.ends_at <= now()) then
+      return jsonb_build_object('ok', false, 'error', 'already_decided');
+    end if;
+    update public.axon_sanctions set lifted_at = now(), lifted_note = v_note where id = v_id;
+    update public.axon_appeals set status = 'granted', decided_at = now(), decision_note = v_note
+     where sanction_id = v_id and status = 'open';
+    return jsonb_build_object('ok', true, 'data', jsonb_build_object('id', v_id));
+
+  elsif p_action = 'decide_appeal' then
+    select * into v_app from public.axon_appeals where id = v_id for update;
+    if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+    if v_app.status <> 'open' then return jsonb_build_object('ok', false, 'error', 'already_decided'); end if;
+    if p_args ->> 'decision' not in ('grant', 'deny') then return jsonb_build_object('ok', false, 'error', 'bad_request'); end if;
+    update public.axon_appeals
+       set status = case when p_args ->> 'decision' = 'grant' then 'granted' else 'denied' end,
+           decided_at = now(), decision_note = v_note
+     where id = v_id;
+    if p_args ->> 'decision' = 'grant' then
+      update public.axon_sanctions set lifted_at = now(), lifted_note = 'Review granted' || case when v_note <> '' then ': ' || v_note else '' end
+       where id = v_app.sanction_id and lifted_at is null;
+    end if;
+    return jsonb_build_object('ok', true, 'data', jsonb_build_object('id', v_id,
+      'status', case when p_args ->> 'decision' = 'grant' then 'granted' else 'denied' end));
+  end if;
+
+  return jsonb_build_object('ok', false, 'error', 'unknown_action');
+end $$;
+
+-- ---- star ratings ----------------------------------------------------------------------
+
+alter table public.axon_stores add column if not exists rating_avg numeric(3, 2) not null default 0;
+alter table public.axon_stores add column if not exists rating_count int not null default 0;
+alter table public.axon_orders add column if not exists review_skipped_at timestamptz;
+
+-- One review for each order, so only people who really ordered can rate a business.
+create table if not exists public.axon_reviews (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.axon_stores (id) on delete cascade,
+  customer_id uuid not null references public.axon_profiles (id) on delete cascade,
+  order_id uuid not null unique references public.axon_orders (id) on delete cascade,
+  rating smallint not null check (rating between 1 and 5),
+  comment text not null default '' check (char_length(comment) <= 500),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists axon_reviews_store_idx on public.axon_reviews (store_id, created_at desc);
+create index if not exists axon_reviews_customer_idx on public.axon_reviews (customer_id);
+alter table public.axon_reviews enable row level security;
+revoke all on public.axon_reviews from public, anon, authenticated;
+
+drop trigger if exists axon_guard_reviews on public.axon_reviews;
+create trigger axon_guard_reviews before insert or update on public.axon_reviews
+  for each row execute function public.axon_guard_write();
+
+-- The score of a business: each customer counts once (their newest review), so ordering again and
+-- again cannot push the number up or down.
+create or replace function public.axon_store_rating_refresh(p_store uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.axon_stores s
+     set rating_avg = coalesce((select round(avg(l.rating)::numeric, 2) from (
+                                  select distinct on (r.customer_id) r.rating
+                                    from public.axon_reviews r where r.store_id = p_store
+                                   order by r.customer_id, r.updated_at desc) l), 0),
+         rating_count = (select count(distinct r.customer_id) from public.axon_reviews r where r.store_id = p_store)
+   where s.id = p_store;
+end $$;
+
+create or replace function public.axon_review_deleted() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform public.axon_store_rating_refresh(old.store_id);
+  return old;
+end $$;
+drop trigger if exists axon_reviews_after_delete on public.axon_reviews;
+create trigger axon_reviews_after_delete after delete on public.axon_reviews
+  for each row execute function public.axon_review_deleted();
+
+-- Rate a business for an order. Allowed once the order is complete, or at once for an order made in
+-- the shop. Sending again changes the review.
+create or replace function public.axon_review_submit(p_order uuid, p_rating int, p_comment text default '')
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  v_comment text := trim(coalesce(p_comment, ''));
+  v_id uuid;
+  v_avg numeric;
+  v_n int;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into o from public.axon_orders where id = p_order;
+  if not found or o.customer_id is distinct from auth.uid() then
+    raise exception 'You can only rate a business you ordered from.';
+  end if;
+  if o.status = 'cancelled' or not (o.status = 'complete' or o.in_shop) then
+    raise exception 'You can rate this business once your order is complete.';
+  end if;
+  if p_rating is null or p_rating not between 1 and 5 then raise exception 'Choose from 1 to 5 stars.'; end if;
+  if char_length(v_comment) > 500 then raise exception 'Keep your comment under 500 characters.'; end if;
+  insert into public.axon_reviews (store_id, customer_id, order_id, rating, comment)
+  values (o.store_id, o.customer_id, o.id, p_rating, v_comment)
+  on conflict (order_id) do update
+    set rating = excluded.rating, comment = excluded.comment, updated_at = now()
+  returning id into v_id;
+  perform public.axon_store_rating_refresh(o.store_id);
+  select rating_avg, rating_count into v_avg, v_n from public.axon_stores where id = o.store_id;
+  return jsonb_build_object('id', v_id, 'rating_avg', v_avg, 'rating_count', v_n);
+end $$;
+
+-- "Not now": the prompt for this order does not come back (the customer can still rate it from Orders).
+create or replace function public.axon_review_skip(p_order uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  update public.axon_orders set review_skipped_at = now() where id = p_order and customer_id = auth.uid();
+end $$;
+
+-- Orders the customer has not rated yet and has not put off: the app asks about these.
+create or replace function public.axon_reviewable_orders() returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_out jsonb;
+begin
+  if auth.uid() is null then return '[]'::jsonb; end if;
+  select coalesce(jsonb_agg(x.j order by x.at desc), '[]'::jsonb) into v_out
+  from (
+    select o.updated_at as at,
+           jsonb_build_object('order_id', o.id, 'order_code', o.code, 'store_id', s.id, 'store_name', s.name,
+                              'store_logo_url', s.logo_url, 'store_verified', s.verified) as j
+      from public.axon_orders o
+      join public.axon_stores s on s.id = o.store_id
+     where o.customer_id = auth.uid() and o.status = 'complete' and o.review_skipped_at is null
+       and o.updated_at > now() - interval '60 days'
+       and not exists (select 1 from public.axon_reviews r where r.order_id = o.id)
+     order by o.updated_at desc limit 5
+  ) x;
+  return v_out;
+end $$;
+
+-- The caller's own reviews, to show "You rated 4 stars" next to an order.
+create or replace function public.axon_my_reviews() returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then return '[]'::jsonb; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('order_id', r.order_id, 'store_id', r.store_id, 'rating', r.rating,
+                                        'comment', r.comment, 'created_at', r.created_at) order by r.created_at desc)
+      from (select * from public.axon_reviews where customer_id = auth.uid() order by created_at desc limit 200) r
+  ), '[]'::jsonb);
+end $$;
+
+-- What people say about a business: the score, how many gave each number of stars, and the newest
+-- review of each customer.
+create or replace function public.axon_store_reviews(p_store uuid, p_limit int default 30, p_before timestamptz default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_limit int := least(greatest(coalesce(p_limit, 30), 1), 100);
+  s public.axon_stores;
+  v_list jsonb;
+  v_stars jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into s from public.axon_stores where id = p_store;
+  if not found or not (s.owner_id = auth.uid() or public.axon_owner_visible(s.owner_id)) then
+    raise exception 'Store not found';
+  end if;
+  select coalesce(jsonb_object_agg(g.n::text, coalesce(c.k, 0)), '{}'::jsonb) into v_stars
+    from generate_series(1, 5) g(n)
+    left join (select l.rating, count(*) as k from (
+                 select distinct on (r.customer_id) r.rating from public.axon_reviews r
+                  where r.store_id = p_store order by r.customer_id, r.updated_at desc) l
+                group by l.rating) c on c.rating = g.n;
+  select coalesce(jsonb_agg(t.j order by t.at desc), '[]'::jsonb) into v_list
+  from (
+    select r.created_at as at,
+           jsonb_build_object('id', r.id, 'rating', r.rating, 'comment', r.comment, 'created_at', r.created_at,
+                              'name', coalesce(nullif(split_part(trim(p.full_name), ' ', 1), ''), 'A customer')) as j
+      from (select distinct on (x.customer_id) x.* from public.axon_reviews x
+             where x.store_id = p_store order by x.customer_id, x.updated_at desc) r
+      join public.axon_profiles p on p.id = r.customer_id
+     where r.created_at < coalesce(p_before, 'infinity'::timestamptz)
+     order by r.created_at desc limit v_limit
+  ) t;
+  return jsonb_build_object('rating_avg', s.rating_avg, 'rating_count', s.rating_count, 'stars', v_stars, 'reviews', v_list);
+end $$;
+
+revoke all on function
+  public.axon_phone_key(text), public.axon_email_key(text), public.axon_standing(uuid), public.axon_owner_visible(uuid),
+  public.axon_store_visible(uuid), public.axon_guard_write(), public.axon_guard_order_target(),
+  public.axon_check_evasion(uuid), public.axon_my_standing(), public.axon_appeal_request(uuid, text),
+  public.axon_admin_moderate(text, text, jsonb), public.axon_store_rating_refresh(uuid), public.axon_review_deleted(),
+  public.axon_review_submit(uuid, int, text), public.axon_review_skip(uuid), public.axon_reviewable_orders(),
+  public.axon_my_reviews(), public.axon_store_reviews(uuid, int, timestamptz)
+  from public, anon, authenticated;
+-- the policies above call these as the signed-in person, so they must be allowed to run them
+grant execute on function public.axon_owner_visible(uuid), public.axon_store_visible(uuid), public.axon_is_owner(uuid)
+  to authenticated;
+grant execute on function
+  public.axon_my_standing(), public.axon_appeal_request(uuid, text),
+  public.axon_review_submit(uuid, int, text), public.axon_review_skip(uuid), public.axon_reviewable_orders(),
+  public.axon_my_reviews(), public.axon_store_reviews(uuid, int, timestamptz)
+  to authenticated;
+-- Signed-out screens: the admin door (it checks the passcode itself).
+grant execute on function public.axon_admin_moderate(text, text, jsonb) to anon, authenticated;
+
+-- The "which shop are you in?" list leaves out businesses whose owner is suspended or banned, and
+-- shows the stars.
+create or replace function public.axon_shop_picker(
+  p_query text default '',
+  p_lat double precision default null,
+  p_lng double precision default null,
+  p_limit int default 30
+) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_words text[];
+  v_limit int := least(greatest(coalesce(p_limit, 30), 1), 50);
+  v_out jsonb;
+begin
+  v_words := array(
+    select t.w from unnest(regexp_split_to_array(lower(trim(coalesce(p_query, ''))), '\s+')) as t(w)
+     where t.w <> '' limit 5);
+  select coalesce(jsonb_agg(r.j order by r.km nulls last, r.nm), '[]'::jsonb) into v_out
+  from (
+    select s.name as nm,
+           case when p_lat is not null and p_lng is not null and s.lat is not null and s.lng is not null
+                then public.axon_distance_km(p_lat, p_lng, s.lat, s.lng) end as km,
+           jsonb_build_object(
+             'id', s.id, 'name', s.name, 'kind', s.kind, 'code', s.code, 'location', s.location,
+             'logo_url', s.logo_url, 'verified', s.verified,
+             'rating_avg', s.rating_avg, 'rating_count', s.rating_count,
+             'distance_km', case when p_lat is not null and p_lng is not null and s.lat is not null and s.lng is not null
+                                 then round(public.axon_distance_km(p_lat, p_lng, s.lat, s.lng)::numeric, 2) end
+           ) as j
+      from public.axon_stores s
+     where public.axon_owner_visible(s.owner_id)
+       and not exists (
+       select 1 from unnest(v_words) as w(x)
+        where not (strpos(lower(s.name), w.x) > 0 or strpos(lower(s.location), w.x) > 0 or lower(s.code) = w.x))
+     order by 2 nulls last, s.name
+     limit v_limit
+  ) r;
+  return v_out;
+end $$;
+revoke all on function public.axon_shop_picker(text, double precision, double precision, int) from public;
+grant execute on function public.axon_shop_picker(text, double precision, double precision, int) to anon, authenticated;

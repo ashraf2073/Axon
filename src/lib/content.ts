@@ -105,7 +105,8 @@ export const PRIVACY: { title: string; body: string[] }[] = [
       'Account: your name, email, phone number and whether you are a store owner or a customer.',
       'Store owners: your business profile, the place of your business on the map, items with prices, pictures and stock levels, sales and expenses.',
       'Customers: the name and phone number you use at checkout, your orders and your wishlist.',
-      'Everyone: suggestions you send to the AXON team.',
+      'Customers who shop in a shop: the name, phone number and password you give at the shop counter. The phone number becomes your sign-in, and your password is kept only in hashed form.',
+      'Everyone: messages in chats with a business, ratings and reviews you write, and suggestions you send to the AXON team.',
     ],
   },
   {
@@ -164,6 +165,35 @@ export const PRIVACY: { title: string; body: string[] }[] = [
     ],
   },
   {
+    title: 'Chats',
+    body: [
+      'An order opens a chat between the customer and the business, to agree how to pay and to ask questions.',
+      'Chats are not end-to-end encrypted. The people in the chat can read it. AXON administrators can read a chat only after one of the two people has reported it and an administrator has authorized the report. Every such read is written to a log, and the access ends when the report is closed.',
+      'A message you delete is hidden from both people, but the text is kept so a report can still be looked into. Chats are deleted with the account.',
+    ],
+  },
+  {
+    title: 'Notifications',
+    body: [
+      'If you allow notifications, your phone gets an alert when a chat message or an order needs you. For that, a code that identifies your phone is stored with your account and shared with Google, which delivers the alert. You can switch notifications off in your phone settings.',
+    ],
+  },
+  {
+    title: 'Ratings and reviews',
+    body: [
+      'After shopping, customers may rate a business from 1 to 5 stars and write a few words. You can skip it, and you can change your rating later from your orders.',
+      'The stars, your comment and your first name (never your last name) are shown to everyone who looks at that business, and the business owner sees them too. Each customer counts once per business, with their newest rating.',
+    ],
+  },
+  {
+    title: 'Actions against accounts',
+    body: [
+      'The AXON team can restrict, suspend or ban an account that breaks the rules. A restricted account can look around but cannot order, message, rate or change business data. A suspended account is closed for the number of days chosen and then opens again by itself. A banned account stays closed until the team lifts it. A suspended or banned business is hidden from customers.',
+      'You are always told the reason, and you can ask for a review from the notice screen. The AXON team answers there. After a refusal you can ask again after 7 days.',
+      'To stop a banned or suspended person from simply opening a new account, the email address and phone number of the account are kept for 30 days after the action started. A new account made with the same email address or phone number in that time is banned automatically, and its owner can ask for a review too. After 30 days that record is no longer used.',
+    ],
+  },
+  {
     title: 'Payments',
     body: [
       'AXON does not process payments and never holds your money. Customers pay the store directly, by M-Pesa, cash, bank, card or Airtel Money. The payment method on an order is a record only.',
@@ -177,7 +207,7 @@ export const PRIVACY: { title: string; body: string[] }[] = [
     title: 'Your choices',
     body: [
       'You can edit your profile and business data at any time.',
-      'You can delete your account in Settings. This removes your account and, for store owners, every business, item, sale and expense you created. A customer who deletes an account is unlinked from past orders, but the name and phone typed at checkout stay in the store\'s own order records.',
+      'You can delete your account in Settings. This removes your account, your chats and your ratings, and, for store owners, every business, item, sale and expense you created. A customer who deletes an account is unlinked from past orders, but the name and phone typed at checkout stay in the store\'s own order records.',
       'To ask for a copy of your data, use the Contact page.',
     ],
   },

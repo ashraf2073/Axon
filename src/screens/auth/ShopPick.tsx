@@ -19,6 +19,7 @@ import { ShopAvatar } from '../../ui/ShopAvatar';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { VerifiedTick } from '../../ui/Verified';
+import { RatingLine } from '../../ui/Stars';
 
 type Props = NativeStackScreenProps<RootParams, 'ShopPick'>;
 
@@ -107,6 +108,7 @@ export function ShopPickScreen({ navigation }: Props) {
                     </Text>
                     {s.verified ? <VerifiedTick size={16} /> : null}
                   </Row>
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} />
                   <Text v="small" numberOfLines={1}>
                     {[s.location, s.distance_km !== null ? `${formatDistance(s.distance_km)} away` : ''].filter(Boolean).join(' - ')}
                   </Text>

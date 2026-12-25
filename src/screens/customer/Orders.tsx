@@ -1,5 +1,5 @@
 import { useNavigation } from '@react-navigation/native';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { cancelMyOrder, listMyOrders } from '../../api/customer';
 import { ORDER_STATUS_LABEL, payLabel } from '../../lib/content';
@@ -10,6 +10,7 @@ import { toast } from '../../lib/toast';
 import { useData, useRefetchOnFocus } from '../../lib/useData';
 import type { CustomerNav } from '../../nav/types';
 import { useBiz } from '../../state/biz';
+import { useReviews } from '../../state/reviews';
 import { useSession } from '../../state/session';
 import { colors, tint, themed } from '../../theme';
 import type { Order, OrderStatus } from '../../types';
@@ -22,6 +23,9 @@ import { ProductImage } from '../../ui/Product';
 import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
+import { RestrictedNotice } from '../../ui/RestrictedNotice';
+import { RateSheet } from '../../ui/RateSheet';
+import { StarRow } from '../../ui/Stars';
 
 const STATUS_COLOR: Record<OrderStatus, string> = themed(() => ({
   placed: colors.amber,
@@ -45,6 +49,13 @@ export function OrdersScreen() {
   const q = useData(() => listMyOrders(profile!.id), [profile?.id, version], !!profile);
   useRefetchOnFocus(q.reload);
   const [busy, setBusy] = useState<string | null>(null);
+  const mine = useReviews((r) => r.mine);
+  const loadMine = useReviews((r) => r.loadMine);
+  const settle = useReviews((r) => r.settle);
+  const [rating, setRating] = useState<Order | null>(null);
+  useEffect(() => {
+    void loadMine();
+  }, [loadMine, version]);
 
   const cancel = (o: Order) =>
     Alert.alert('Cancel this order?', 'The store has not accepted it yet, so you can cancel it now.', [
@@ -69,6 +80,7 @@ export function OrdersScreen() {
 
   return (
     <Screen bottom={false} onRefresh={q.refresh} refreshing={q.refreshing}>
+      <RestrictedNotice />
       <View style={{ marginTop: 10, marginBottom: 14 }}>
         <Text v="h1">My orders</Text>
         <Text v="small">Updates appear here as the store works on them</Text>
@@ -171,6 +183,28 @@ export function OrdersScreen() {
                 style={{ marginTop: 10 }}
               />
 
+              {o.status !== 'cancelled' && (o.status === 'complete' || o.in_shop) ? (
+                mine[o.id] ? (
+                  <Pressable onPress={() => setRating(o)} accessibilityRole="button" accessibilityLabel={`You rated ${o.store?.name ?? 'the store'} ${mine[o.id].rating} stars. Change your rating`} style={{ marginTop: 10 }}>
+                    <Row gap={8}>
+                      <StarRow value={mine[o.id].rating} size={16} />
+                      <Text v="small" color={colors.blueLight}>
+                        Your rating. Change it
+                      </Text>
+                    </Row>
+                  </Pressable>
+                ) : (
+                  <Button
+                    title={`Rate ${o.store?.name ?? 'the store'}`}
+                    icon="star"
+                    variant="outline"
+                    size="sm"
+                    onPress={() => setRating(o)}
+                    style={{ marginTop: 10 }}
+                  />
+                )
+              ) : null}
+
               {o.store?.phone ? (
                 <Pressable
                   onPress={() => void openLink(`tel:${o.store!.phone}`)}
@@ -206,6 +240,19 @@ export function OrdersScreen() {
           );
         })
       )}
+      <RateSheet
+        target={rating ? { order_id: rating.id, store_name: rating.store?.name ?? 'the store', order_code: rating.code } : null}
+        initial={rating && mine[rating.id] ? { rating: mine[rating.id].rating, comment: mine[rating.id].comment } : null}
+        canSkip={false}
+        onClose={() => setRating(null)}
+        onDone={(result, stars) => {
+          if (rating && result === 'sent' && stars) {
+            settle(rating.id, { order_id: rating.id, store_id: rating.store_id, rating: stars, comment: '', created_at: new Date().toISOString() });
+            void loadMine();
+          }
+          setRating(null);
+        }}
+      />
     </Screen>
   );
 }

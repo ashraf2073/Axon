@@ -160,7 +160,7 @@ describe('the shop picker before anyone has signed in', () => {
     const all = await customer.pickShops('');
     expect(all.map((s) => s.name).sort()).toEqual(['Far Dukas', 'Water Point']);
     for (const s of all) {
-      expect(Object.keys(s).sort()).toEqual(['code', 'distance_km', 'id', 'kind', 'location', 'logo_url', 'name', 'verified']);
+      expect(Object.keys(s).sort()).toEqual(['code', 'distance_km', 'id', 'kind', 'location', 'logo_url', 'name', 'rating_avg', 'rating_count', 'verified']);
     }
     expect((await customer.pickShops('water')).map((s) => s.name)).toEqual(['Water Point']);
     expect((await customer.pickShops('mombasa')).map((s) => s.name)).toEqual(['Far Dukas']);

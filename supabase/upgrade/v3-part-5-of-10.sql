@@ -1,5 +1,5 @@
--- AXON database update (version 3), part 5 of 5. Only for a database that already has the earlier parts.
--- When this last part says Success, the update is done.
+-- AXON database update (version 3), part 5 of 10. Only for a database that already has the earlier parts.
+-- When this part says Success, open the next one. Do not skip any.
 
 
 -- Used only by the axon-push function (service key). The caller is the person who sent the message;

@@ -4,6 +4,8 @@ import React from 'react';
 import App from '../App';
 import { useBiz } from '../src/state/biz';
 import { useChatBadge } from '../src/state/chat';
+import { useReviews } from '../src/state/reviews';
+import { useStanding } from '../src/state/standing';
 import { useCart } from '../src/state/cart';
 import { useNet } from '../src/state/net';
 import { useOutbox } from '../src/state/outbox';
@@ -32,6 +34,8 @@ export async function resetAll() {
   useWishlist.setState(useWishlist.getInitialState(), true);
   useBiz.setState(useBiz.getInitialState(), true);
   useChatBadge.setState(useChatBadge.getInitialState(), true);
+  useStanding.setState(useStanding.getInitialState(), true);
+  useReviews.setState(useReviews.getInitialState(), true);
 }
 
 export async function giveConsent() {

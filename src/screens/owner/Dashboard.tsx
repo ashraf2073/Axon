@@ -1,6 +1,6 @@
 import { useNavigation } from '@react-navigation/native';
 import React from 'react';
-import { Share, View } from 'react-native';
+import { Pressable, Share, View } from 'react-native';
 import { getAnalytics } from '../../lib/ownerData';
 import { analysisAdvice, totals } from '../../lib/analytics';
 import { storeKindLabel } from '../../lib/content';
@@ -20,6 +20,8 @@ import { ErrorState, Loading } from '../../ui/States';
 import { VerifyPrompt } from '../../ui/VerifyPrompt';
 import { VerifiedTick } from '../../ui/Verified';
 import { Text } from '../../ui/Text';
+import { RestrictedNotice } from '../../ui/RestrictedNotice';
+import { RatingLine } from '../../ui/Stars';
 
 export function DashboardScreen() {
   const nav = useNavigation<OwnerNav>();
@@ -37,6 +39,7 @@ export function DashboardScreen() {
 
   return (
     <OwnerFrame onRefresh={q.refresh} refreshing={q.refreshing}>
+      <RestrictedNotice />
       <Row gap={14} style={{ marginBottom: 16 }}>
         <ShopAvatar uri={store.logo_url} name={store.name} size={60} />
         <View style={{ flex: 1 }}>
@@ -51,6 +54,14 @@ export function DashboardScreen() {
             {storeKindLabel(store.kind)}
             {store.location ? ` / ${store.location}` : ''}
           </Text>
+          <Pressable
+            onPress={() => nav.navigate('Reviews', { storeId: store.id, storeName: store.name })}
+            accessibilityRole="button"
+            accessibilityLabel="See your reviews"
+            hitSlop={6}
+          >
+            <RatingLine avg={store.rating_avg} count={store.rating_count} size={14} empty="No reviews yet" />
+          </Pressable>
         </View>
       </Row>
 

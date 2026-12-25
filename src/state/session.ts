@@ -11,6 +11,7 @@ import { supabase } from '../lib/supabase';
 import type { Profile, Role, Store } from '../types';
 import { useCart } from './cart';
 import { useChatBadge } from './chat';
+import { useStanding } from './standing';
 import { useNet } from './net';
 import { useWishlist } from './wishlist';
 
@@ -195,9 +196,11 @@ export const useSession = create<SessionState>((set, get) => {
                 : 'This email belongs to a customer account. Go back and choose "I am a customer".',
             );
           }
+          // how the account stands is known before the first screen, so a closed account never flashes the app
           const [stores, saved] = await Promise.all([
             profile.role === 'owner' ? listMyStores(uid) : Promise.resolve([] as Store[]),
             AsyncStorage.getItem(activeKey(uid)).catch(() => null),
+            useStanding.getState().refresh(),
           ]);
           const active = stores.find((s) => s.id === saved)?.id ?? stores[0]?.id ?? null;
           useNet.getState().reportSuccess();
@@ -300,6 +303,7 @@ export const useSession = create<SessionState>((set, get) => {
       useCart.getState().clear();
       useWishlist.getState().clear();
       useChatBadge.getState().clear();
+      useStanding.getState().clear();
       void AsyncStorage.removeItem(SNAPSHOT_KEY).catch(() => undefined);
       if (uid) void clearCache(uid);
       set({

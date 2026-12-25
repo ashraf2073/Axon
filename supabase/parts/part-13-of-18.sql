@@ -1,5 +1,5 @@
--- AXON database setup, part 13 of 13. Run the parts in order, one at a time.
--- When this last part says Success, the database is ready.
+-- AXON database setup, part 13 of 18. Run the parts in order, one at a time.
+-- When this part says Success, open the next one. Do not skip any.
 
 
 -- Used only by the axon-push function (service key). The caller is the person who sent the message;

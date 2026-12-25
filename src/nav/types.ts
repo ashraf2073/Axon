@@ -39,9 +39,12 @@ export type RootParams = {
     fulfilment?: Fulfilment;
     deliveryFee?: number;
     storeId?: string;
+    orderId?: string;
   };
   // both
   Chats: undefined;
+  AccountNotice: undefined;
+  Reviews: { storeId: string; storeName: string };
   Chat: { conversationId?: string; storeId?: string; customerId?: string; orderCode?: string; title?: string };
   Settings: undefined;
   ChangePassword: undefined;

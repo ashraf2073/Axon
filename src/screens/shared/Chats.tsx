@@ -17,6 +17,7 @@ import { ShopAvatar } from '../../ui/ShopAvatar';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { VerifiedTick } from '../../ui/Verified';
+import { RestrictedNotice } from '../../ui/RestrictedNotice';
 
 type Props = NativeStackScreenProps<RootParams, 'Chats'>;
 
@@ -41,6 +42,7 @@ export function ChatsScreen({ navigation }: Props) {
   return (
     <Screen onRefresh={refresh} refreshing={refreshing}>
       <Header title={owner ? 'Customer chats' : 'Messages'} />
+      <RestrictedNotice />
       {loading && !data ? (
         <Loading />
       ) : error && !data ? (

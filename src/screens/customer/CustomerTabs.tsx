@@ -1,12 +1,16 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import React, { useEffect } from 'react';
+import { AppState } from 'react-native';
+import { skipReview } from '../../api/reviews';
 import type { CustomerTabParams } from '../../nav/types';
 import { useCart } from '../../state/cart';
 import { useCustomerOrdersRealtime } from '../../state/realtime';
+import { useReviews } from '../../state/reviews';
 import { useSession } from '../../state/session';
 import { colors, fonts, fs } from '../../theme';
 import { Icon, type IconName } from '../../ui/Icon';
+import { RateSheet } from '../../ui/RateSheet';
 import { CartScreen } from './Cart';
 import { MeScreen } from './Me';
 import { OrdersScreen } from './Orders';
@@ -31,6 +35,43 @@ const SCREENS = {
   Me: MeScreen,
 } as const;
 
+/**
+ * After shopping, asks "How was this business?" for a finished order that has no rating yet. It waits
+ * until the customer is on the main screens (not in the middle of a checkout) and asks about one order at a time.
+ */
+function ReviewPromptHost() {
+  const focused = useIsFocused();
+  const first = useReviews((s) => s.pending[0]);
+  const check = useReviews((s) => s.check);
+  const settle = useReviews((s) => s.settle);
+
+  useEffect(() => {
+    if (!focused) return;
+    void check();
+    const poll = setInterval(() => void check(), 60000);
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void check();
+    });
+    return () => {
+      clearInterval(poll);
+      app.remove();
+    };
+  }, [focused, check]);
+
+  return (
+    <RateSheet
+      target={focused && first ? { order_id: first.order_id, store_name: first.store_name, order_code: first.order_code } : null}
+      onClose={() => {
+        // closing the sheet counts as "not now": it does not come back for this order
+        if (!first) return;
+        void skipReview(first.order_id).catch(() => undefined);
+        settle(first.order_id);
+      }}
+      onDone={(result, rating) => first && settle(first.order_id, result === 'sent' && rating ? { order_id: first.order_id, store_id: first.store_id, rating, comment: '', created_at: new Date().toISOString() } : undefined)}
+    />
+  );
+}
+
 export function CustomerTabs() {
   const nav = useNavigation<{ navigate: (name: string, params?: object) => void }>();
   const uid = useSession((s) => s.profile?.id);
@@ -48,6 +89,8 @@ export function CustomerTabs() {
   useCustomerOrdersRealtime(uid);
 
   return (
+    <>
+    <ReviewPromptHost />
     <Tab.Navigator
       initialRouteName="Shop"
       screenOptions={{
@@ -73,5 +116,6 @@ export function CustomerTabs() {
         />
       ))}
     </Tab.Navigator>
+    </>
   );
 }

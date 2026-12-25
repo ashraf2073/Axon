@@ -11,6 +11,7 @@ import { MenuRow } from '../../ui/Fields';
 import { Card, Row, SectionTitle } from '../../ui/Layout';
 import { Screen } from '../../ui/Screen';
 import { Text } from '../../ui/Text';
+import { RestrictedNotice } from '../../ui/RestrictedNotice';
 
 export function MeScreen() {
   const nav = useNavigation<CustomerNav>();
@@ -26,6 +27,7 @@ export function MeScreen() {
 
   return (
     <Screen bottom={false}>
+      <RestrictedNotice />
       <View style={{ marginTop: 10, marginBottom: 14 }}>
         <Text v="h1">Me</Text>
       </View>

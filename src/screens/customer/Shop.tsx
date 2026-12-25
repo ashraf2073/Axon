@@ -23,6 +23,8 @@ import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { VerifiedTick } from '../../ui/Verified';
+import { RestrictedNotice } from '../../ui/RestrictedNotice';
+import { RatingLine } from '../../ui/Stars';
 
 type Tab = 'near' | 'stores' | 'items';
 
@@ -96,6 +98,7 @@ export function ShopScreen() {
 
   return (
     <Screen bottom={false} onRefresh={q.refresh} refreshing={q.refreshing}>
+      <RestrictedNotice />
       <View style={{ marginTop: 10, marginBottom: 14 }}>
         <Text v="label">Welcome, {firstName(profile?.full_name ?? '') || 'friend'}</Text>
         <Text v="h1">What are you looking for?</Text>
@@ -220,6 +223,7 @@ export function ShopScreen() {
                     {storeKindLabel(s.kind)}
                     {s.location ? ` / ${s.location}` : ''}
                   </Text>
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} />
                   {s.matches.length ? (
                     <Text v="tiny" color={colors.green} numberOfLines={1}>
                       Sells {s.matches.join(', ')}
@@ -261,6 +265,7 @@ export function ShopScreen() {
                     {storeKindLabel(s.kind)}
                     {s.location ? ` / ${s.location}` : ''}
                   </Text>
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} />
                   <Text v="tiny">
                     {s.products?.[0]?.count ?? 0} items / code {s.code}
                   </Text>

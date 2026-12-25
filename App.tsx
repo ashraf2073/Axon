@@ -11,6 +11,7 @@ import { configureNotifications, enablePush, listenForArrivals, listenForTaps } 
 import { flushWaitingChat, navigationRef, openChatFromOutside } from './src/nav/ref';
 import { RootNavigator } from './src/nav/RootNavigator';
 import { useChatBadge } from './src/state/chat';
+import { useStanding } from './src/state/standing';
 import { usePrefs } from './src/state/prefs';
 import { useSession } from './src/state/session';
 import { useOfflineSync } from './src/state/sync';
@@ -62,6 +63,25 @@ function ChatWatcher() {
     if (uid && owner && !offline) void enablePush();
   }, [uid, owner, offline]);
 
+  return null;
+}
+
+/** Asks again how the account stands: when the app comes back, and every minute, so a new action shows soon. */
+function StandingWatcher() {
+  const uid = useSession((s) => s.profile?.id);
+  const offline = useSession((s) => s.fromCache);
+  const refresh = useStanding((s) => s.refresh);
+  useEffect(() => {
+    if (!uid || offline) return;
+    const poll = setInterval(() => void refresh(), 60000);
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void refresh();
+    });
+    return () => {
+      clearInterval(poll);
+      app.remove();
+    };
+  }, [uid, offline, refresh]);
   return null;
 }
 
@@ -155,6 +175,7 @@ export default function App() {
       )}
       <ToastHost />
       {booting ? null : <ChatWatcher />}
+      {booting ? null : <StandingWatcher />}
       {booting ? null : <UpdateNotice />}
     </SafeAreaProvider>
   );

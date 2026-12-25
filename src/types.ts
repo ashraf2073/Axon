@@ -51,6 +51,9 @@ export interface Store {
   delivery_fee: number;
   delivery_free_over: number;
   delivery_note: string;
+  /** the stars customers gave: the average (0 when nobody has rated yet) and how many customers rated */
+  rating_avg: number;
+  rating_count: number;
   created_at: string;
 }
 
@@ -63,6 +66,8 @@ export interface ShopChoice {
   location: string;
   logo_url: string | null;
   verified: boolean;
+  rating_avg?: number;
+  rating_count?: number;
   distance_km: number | null;
 }
 
@@ -338,4 +343,125 @@ export interface ChatAuditRow {
   action: 'report_filed' | 'authorized' | 'dismissed' | 'read' | 'closed';
   detail: string;
   at: string;
+}
+
+// ---- account actions (ban, suspend, restrict) and reviews -----------------------------
+
+export type Standing = 'good' | 'restricted' | 'suspended' | 'banned';
+export type SanctionKind = 'restrict' | 'suspend' | 'ban';
+
+export interface AppealInfo {
+  id: string;
+  status: 'open' | 'granted' | 'denied';
+  message: string;
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+}
+
+/** One action against the signed-in person's account, as they see it. */
+export interface MySanction {
+  id: string;
+  kind: SanctionKind;
+  reason: string;
+  created_at: string;
+  /** when it ends by itself (null for a ban, or a restriction with no end date) */
+  ends_at: string | null;
+  /** it was made because a new account used the email or phone number of a banned or suspended one */
+  evasion: boolean;
+  appeal: AppealInfo | null;
+  next_appeal_at: string | null;
+  can_appeal: boolean;
+}
+
+export interface MyStanding {
+  standing: Standing;
+  sanctions: MySanction[];
+}
+
+export interface AdminAccount {
+  id: string;
+  role: Role;
+  full_name: string;
+  email: string;
+  phone: string;
+  customer_code: string | null;
+  walkin: boolean;
+  created_at: string;
+  standing: Standing;
+  stores: string[];
+  actions: number;
+}
+
+export interface AdminSanction {
+  id: string;
+  kind: SanctionKind;
+  reason: string;
+  created_at: string;
+  ends_at: string | null;
+  lifted_at: string | null;
+  lifted_note: string;
+  evade_until: string | null;
+  evasion: boolean;
+  live: boolean;
+  user_id: string | null;
+  full_name: string;
+  role: Role | null;
+  email: string;
+  phone: string;
+  account_deleted: boolean;
+  open_appeals: number;
+}
+
+export interface AdminAppeal {
+  id: string;
+  status: 'open' | 'granted' | 'denied';
+  message: string;
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+  sanction_id: string;
+  kind: SanctionKind;
+  reason: string;
+  sanction_at: string;
+  ends_at: string | null;
+  evasion: boolean;
+  full_name: string;
+  role: Role | null;
+  email: string;
+  phone: string;
+}
+
+export interface ReviewableOrder {
+  order_id: string;
+  order_code: string;
+  store_id: string;
+  store_name: string;
+  store_logo_url: string | null;
+  store_verified: boolean;
+}
+
+export interface MyReview {
+  order_id: string;
+  store_id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
+
+export interface StoreReview {
+  id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  /** first name only */
+  name: string;
+}
+
+export interface StoreReviews {
+  rating_avg: number;
+  rating_count: number;
+  /** how many customers gave 1, 2, 3, 4 and 5 stars */
+  stars: Record<'1' | '2' | '3' | '4' | '5', number>;
+  reviews: StoreReview[];
 }
