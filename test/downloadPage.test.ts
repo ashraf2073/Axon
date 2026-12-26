@@ -151,3 +151,33 @@ test('publishing replaces the previous page with one fresh commit', () => {
   expect(files).toEqual(expect.arrayContaining(['index.html', 'axon.apk', 'sitemap.xml', 'robots.txt', '.nojekyll']));
   expect(git(remote, 'show', 'main:index.html')).toContain(sha);
 });
+
+test('the page folder carries latest.json so the app can tell people an update is ready', () => {
+  const { out, sha } = build('Some-Owner', 'my-axon');
+  const latest = JSON.parse(readFileSync(path.join(out, 'latest.json'), 'utf8'));
+  const expo = JSON.parse(readFileSync(path.join(root, 'app.json'), 'utf8')).expo;
+  expect(latest.versionCode).toBe(expo.android.versionCode);
+  expect(latest.version).toBe(expo.version);
+  // the app opens this from outside the page, so the link is a full one
+  expect(latest.apkUrl).toBe('https://some-owner.github.io/my-axon/axon.apk');
+  expect(latest.sha256).toBe(sha);
+  expect(latest.size).toBe(300_000);
+  expect(Number.isNaN(Date.parse(latest.publishedAt))).toBe(false);
+});
+
+test('latest.json points at the APK file address when the APK lives on another site', () => {
+  const work = tmp();
+  const { apk } = makeApk(work);
+  const out = path.join(work, 'site');
+  execFileSync(
+    'node',
+    [
+      path.join(root, 'scripts/make-site.mjs'), '--apk', apk, '--out', out, '--owner', 'o', '--repo', 'r',
+      '--apk-url', 'https://ashraf2073.github.io/site-repo/axon.apk', '--notes', 'Dark mode and a new menu',
+    ],
+    { encoding: 'utf8' },
+  );
+  const latest = JSON.parse(readFileSync(path.join(out, 'latest.json'), 'utf8'));
+  expect(latest.apkUrl).toBe('https://ashraf2073.github.io/site-repo/axon.apk');
+  expect(latest.notes).toBe('Dark mode and a new menu');
+});

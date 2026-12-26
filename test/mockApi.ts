@@ -5,13 +5,17 @@
  * the type-check of the test folder fails and the double is updated with it.
  */
 import { AppError, EmailNotConfirmed, ReauthNeeded } from '../src/lib/errors';
+import { normalizePhone } from '../supabase/functions/axon-walkin/walkin';
 import { toDateKey } from '../src/lib/format';
 import type * as AccountReal from '../src/api/account';
+import type * as ChatReal from '../src/api/chat';
+import type * as ModerationReal from '../src/api/moderation';
+import type * as ReviewsReal from '../src/api/reviews';
 import type * as CustomerReal from '../src/api/customer';
 import type * as OAuthReal from '../src/api/oauth';
 import type * as OwnerReal from '../src/api/owner';
-import type { AdminVerification, Analytics, Expense, Feedback, NearbyStore, Order, OrderItem, Product, Sale, VerificationState } from '../src/types';
-import { backend, emitAuth, nextId, type FakeVerification } from './fakeBackend';
+import type { AdminAccount, AdminAppeal, AdminChatReport, AdminSanction, AdminVerification, MyReview, MyStanding, ReviewableOrder, SanctionKind, Standing, StoreReviews, Analytics, ChatDetail, ChatMessage, ChatSummary, Expense, Feedback, NearbyStore, Order, OrderItem, Product, Sale, VerificationState } from '../src/types';
+import { backend, emitAuth, nextId, type FakeConversation, type FakeMessage, type FakeSanction, type FakeVerification } from './fakeBackend';
 
 const NOW = () => new Date().toISOString();
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -43,6 +47,26 @@ function maybeLoseReply() {
 }
 const ownsStore = (storeId: string) => backend.stores.some((s) => s.id === storeId && s.owner_id === uid());
 const code = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+
+// --------------------------------------------------- actions against accounts
+// The same rules as axon_standing, axon_guard_write and axon_admin_moderate in supabase/schema.sql.
+
+const LEVEL: Record<SanctionKind, number> = { restrict: 1, suspend: 2, ban: 3 };
+const isLive = (s: FakeSanction) => !s.lifted_at && (!s.ends_at || Date.parse(s.ends_at) > Date.now());
+const liveSanctions = (userId: string) => backend.sanctions.filter((s) => s.user_id === userId && isLive(s));
+function standingOf(userId: string): Standing {
+  const top = Math.max(0, ...liveSanctions(userId).map((s) => LEVEL[s.kind]));
+  return top === 3 ? 'banned' : top === 2 ? 'suspended' : top === 1 ? 'restricted' : 'good';
+}
+/** A business is hidden from customers while its owner is suspended or banned. */
+const ownerVisible = (ownerId: string) => !liveSanctions(ownerId).some((s) => s.kind !== 'restrict');
+/** Every change a person makes is stopped when their account is under any action. */
+function guardWrite() {
+  const st = standingOf(uid());
+  if (st === 'restricted') throw new AppError('Your account is restricted, so you cannot make changes right now. You can still look around and ask for a review.');
+  if (st === 'suspended') throw new AppError('Your account is suspended. You can ask for a review.');
+  if (st === 'banned') throw new AppError('Your account is banned. You can ask for a review.');
+}
 
 // ------------------------------------------------------- verification rules
 // The same rules as the verification functions in supabase/schema.sql.
@@ -187,6 +211,52 @@ export const accountApi: typeof AccountReal = guard({
     backend.session = { user: { id: acc.id, email: acc.email } };
     emitAuth('SIGNED_IN');
   },
+  enterShop: async (input) => {
+    if (backend.walkinDown) throw new AppError('A helper on the server is not switched on yet. The Axon admin needs to run "Deploy functions" in GitHub, Actions.');
+    const phone = normalizePhone(input.phone);
+    if (!phone) throw new AppError('Enter your phone number, for example 0712 345 678.');
+    if (input.name.trim().length < 2) throw new AppError('Enter your name.');
+    if (input.password.length < 6) throw new AppError('Your password needs at least 6 characters.');
+    const known = backend.walkins[phone];
+    if (known) {
+      if (known.lockedUntil > Date.now()) throw new AppError('Too many wrong tries for this number. Try again in 15 minutes.');
+      if (known.password !== input.password) {
+        known.failed += 1;
+        if (known.failed >= 5) {
+          known.failed = 0;
+          known.lockedUntil = Date.now() + 15 * 60000;
+          throw new AppError('Too many wrong tries for this number. Try again in 15 minutes.');
+        }
+        const left = 5 - known.failed;
+        throw new AppError(`That password does not match this phone number. ${left} ${left === 1 ? 'try' : 'tries'} left.`);
+      }
+      known.failed = 0;
+      const profile = need(backend.profiles.find((p) => p.id === known.id), 'Account missing');
+      backend.session = { user: { id: profile.id, email: profile.email } };
+      emitAuth('SIGNED_IN');
+      return { isNew: false, name: profile.full_name, code: profile.customer_code ?? '' };
+    }
+    const id = nextId('customer');
+    const email = `w${phone}@walkin.test`;
+    backend.accounts.push({ id, email, password: `walkin-${input.password}` });
+    backend.walkins[phone] = { id, password: input.password, failed: 0, lockedUntil: 0 };
+    const profile = {
+      id,
+      role: 'customer' as const,
+      full_name: input.name.trim(),
+      phone,
+      email,
+      date_format: 'DD/MM/YYYY' as const,
+      consent_at: null,
+      consent_contact: false,
+      customer_code: `C-${String(backend.profiles.length + 1).padStart(6, '0')}`,
+      walkin: true,
+    };
+    backend.profiles.push(profile);
+    backend.session = { user: { id, email } };
+    emitAuth('SIGNED_IN');
+    return { isNew: true, name: profile.full_name, code: profile.customer_code };
+  },
   changePassword: async (pw, code) => {
     if (backend.requireReauth) {
       if (!code) throw new ReauthNeeded('For your safety we emailed you a code. Enter it below to confirm it is you.');
@@ -315,6 +385,211 @@ export const accountApi: typeof AccountReal = guard({
         }
         return undefined as T;
       }
+      case 'list_chat_reports':
+        return [...backend.chatReports]
+          .sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || b.created_at.localeCompare(a.created_at))
+          .map((r): AdminChatReport => {
+            const conv = need(backend.conversations.find((c) => c.id === r.conversation_id), 'Chat not found');
+            const st = need(backend.stores.find((x) => x.id === conv.store_id), 'Store not found');
+            const cu = need(backend.profiles.find((x) => x.id === conv.customer_id), 'Customer not found');
+            return {
+              id: r.id,
+              status: r.status,
+              reason: r.reason,
+              reporter_role: r.reporter_role,
+              created_at: r.created_at,
+              decided_at: r.decided_at,
+              decision_note: r.decision_note,
+              conversation_id: r.conversation_id,
+              store_name: st.name,
+              store_code: st.code,
+              customer_name: cu.full_name,
+              customer_code: cu.customer_code ?? null,
+              message_count: backend.messages.filter((m) => m.conversation_id === r.conversation_id).length,
+            };
+          }) as T;
+      case 'decide_chat_report': {
+        const r = need(backend.chatReports.find((x) => x.id === args.id), 'That item no longer exists.');
+        if (r.status !== 'open') throw new AppError('This request was already decided.');
+        const authorize = args.decision === 'authorize';
+        r.status = authorize ? 'authorized' : 'dismissed';
+        r.decided_at = NOW();
+        r.decision_note = String(args.note ?? '');
+        backend.chatAudit.push({ report_id: r.id, action: authorize ? 'authorized' : 'dismissed', detail: r.decision_note, at: NOW() });
+        if (authorize) {
+          chatInsert(r.conversation_id, null, 'system', 'system', 'A report was filed about this chat. The AXON administrators may now read it, including deleted messages.');
+        }
+        return undefined as T;
+      }
+      case 'read_chat': {
+        const r = need(backend.chatReports.find((x) => x.id === args.id), 'That item no longer exists.');
+        if (r.status !== 'authorized') throw new AppError('A chat can only be read after its report is authorized.');
+        const conv = need(backend.conversations.find((c) => c.id === r.conversation_id), 'Chat not found');
+        const msgs = backend.messages.filter((m) => m.conversation_id === conv.id);
+        backend.chatAudit.push({ report_id: r.id, action: 'read', detail: `${msgs.length} messages`, at: NOW() });
+        return {
+          report: { id: r.id, reason: r.reason, reporter_role: r.reporter_role, message_id: r.message_id, created_at: r.created_at },
+          store_name: need(backend.stores.find((x) => x.id === conv.store_id), 'Store not found').name,
+          customer_name: need(backend.profiles.find((x) => x.id === conv.customer_id), 'Customer not found').full_name,
+          customer_code: backend.profiles.find((x) => x.id === conv.customer_id)?.customer_code ?? null,
+          messages: msgs.map((m) => ({
+            id: m.id,
+            sender_role: m.sender_role,
+            kind: m.kind,
+            body: m.body,
+            order_code: m.order_id ? (backend.orders.find((o) => o.id === m.order_id)?.code ?? null) : null,
+            created_at: m.created_at,
+            deleted_at: m.deleted_at,
+          })),
+        } as T;
+      }
+      case 'close_chat_report': {
+        const r = need(backend.chatReports.find((x) => x.id === args.id), 'That item no longer exists.');
+        if (r.status !== 'authorized') throw new AppError('This request was already decided.');
+        r.status = 'closed';
+        backend.chatAudit.push({ report_id: r.id, action: 'closed', detail: String(args.note ?? ''), at: NOW() });
+        return undefined as T;
+      }
+      case 'chat_audit':
+        return backend.chatAudit.filter((a) => a.report_id === args.id).map(({ action, detail, at }) => ({ action, detail, at })) as T;
+      case 'find_accounts': {
+        const q = String(args.q ?? '').trim().toLowerCase();
+        if (q.length < 3) throw new AppError('The request was not valid.');
+        const digits = q.replace(/\D/g, '');
+        return backend.profiles
+          .filter(
+            (p) =>
+              p.full_name.toLowerCase().includes(q) ||
+              p.email.toLowerCase().includes(q) ||
+              (digits.length >= 6 && p.phone.replace(/\D/g, '').includes(digits)) ||
+              (p.customer_code ?? '').toLowerCase() === q ||
+              backend.stores.some((s) => s.owner_id === p.id && (s.name.toLowerCase().includes(q) || s.code.toLowerCase() === q)),
+          )
+          .slice(0, 20)
+          .map((p): AdminAccount => ({
+            id: p.id,
+            role: p.role,
+            full_name: p.full_name,
+            email: p.email,
+            phone: p.phone,
+            customer_code: p.customer_code ?? null,
+            walkin: !!p.walkin,
+            created_at: NOW(),
+            standing: standingOf(p.id),
+            stores: backend.stores.filter((s) => s.owner_id === p.id).map((s) => s.name),
+            actions: backend.sanctions.filter((x) => x.user_id === p.id).length,
+          })) as T;
+      }
+      case 'sanction': {
+        const kind = String(args.kind) as SanctionKind;
+        const reason = String(args.reason ?? '').trim();
+        const days = args.days == null ? null : Number(args.days);
+        if (!(kind in LEVEL)) throw new AppError('The request was not valid.');
+        if (reason.length < 5) throw new AppError('Write the reason, at least 5 characters. The person will read it.');
+        if (kind === 'suspend' && days === null) throw new AppError('Choose how many days the suspension lasts.');
+        const person = need(backend.profiles.find((p) => p.id === args.user_id), 'That account no longer exists.');
+        if (liveSanctions(person.id).some((x) => LEVEL[x.kind] >= LEVEL[kind])) {
+          throw new AppError('This account already has an equal or stronger action. Lift it first, or choose a stronger one.');
+        }
+        liveSanctions(person.id).forEach((x) => {
+          x.lifted_at = NOW();
+          x.lifted_note = `Replaced by a ${kind}`;
+        });
+        const row: FakeSanction = {
+          id: nextId('sanc'),
+          user_id: person.id,
+          kind,
+          reason,
+          email_key: person.walkin ? '' : person.email.toLowerCase(),
+          phone_key: normalizePhone(person.phone) ?? '',
+          created_at: NOW(),
+          ends_at: kind === 'ban' || days === null ? null : new Date(Date.now() + days * DAY).toISOString(),
+          evade_until: kind === 'restrict' ? null : new Date(Date.now() + 30 * DAY).toISOString(),
+          lifted_at: null,
+          lifted_note: '',
+          evasion_of: null,
+        };
+        backend.sanctions.push(row);
+        return { id: row.id, kind: row.kind, ends_at: row.ends_at } as T;
+      }
+      case 'list_sanctions':
+        return [...backend.sanctions]
+          .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.created_at.localeCompare(a.created_at))
+          .map((x): AdminSanction => {
+            const p = backend.profiles.find((q) => q.id === x.user_id);
+            return {
+              id: x.id,
+              kind: x.kind,
+              reason: x.reason,
+              created_at: x.created_at,
+              ends_at: x.ends_at,
+              lifted_at: x.lifted_at,
+              lifted_note: x.lifted_note,
+              evade_until: x.evade_until,
+              evasion: !!x.evasion_of,
+              live: isLive(x),
+              user_id: x.user_id,
+              full_name: p?.full_name ?? '',
+              role: p?.role ?? null,
+              email: p?.email ?? x.email_key,
+              phone: p?.phone ?? x.phone_key,
+              account_deleted: x.user_id === null,
+              open_appeals: backend.appeals.filter((a) => a.sanction_id === x.id && a.status === 'open').length,
+            };
+          }) as T;
+      case 'list_appeals':
+        return [...backend.appeals]
+          .sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || b.created_at.localeCompare(a.created_at))
+          .map((a): AdminAppeal => {
+            const x = need(backend.sanctions.find((s) => s.id === a.sanction_id), 'Action not found');
+            const p = backend.profiles.find((q) => q.id === x.user_id);
+            return {
+              id: a.id,
+              status: a.status,
+              message: a.message,
+              created_at: a.created_at,
+              decided_at: a.decided_at,
+              decision_note: a.decision_note,
+              sanction_id: x.id,
+              kind: x.kind,
+              reason: x.reason,
+              sanction_at: x.created_at,
+              ends_at: x.ends_at,
+              evasion: !!x.evasion_of,
+              full_name: p?.full_name ?? '',
+              role: p?.role ?? null,
+              email: p?.email ?? x.email_key,
+              phone: p?.phone ?? x.phone_key,
+            };
+          }) as T;
+      case 'lift_sanction': {
+        const x = need(backend.sanctions.find((s) => s.id === args.id), 'That item no longer exists.');
+        if (!isLive(x)) throw new AppError('This request was already decided.');
+        x.lifted_at = NOW();
+        x.lifted_note = String(args.note ?? '');
+        backend.appeals.filter((a) => a.sanction_id === x.id && a.status === 'open').forEach((a) => {
+          a.status = 'granted';
+          a.decided_at = NOW();
+          a.decision_note = x.lifted_note;
+        });
+        return undefined as T;
+      }
+      case 'decide_appeal': {
+        const a = need(backend.appeals.find((r) => r.id === args.id), 'That item no longer exists.');
+        if (a.status !== 'open') throw new AppError('This request was already decided.');
+        const grant = args.decision === 'grant';
+        a.status = grant ? 'granted' : 'denied';
+        a.decided_at = NOW();
+        a.decision_note = String(args.note ?? '');
+        if (grant) {
+          const x = backend.sanctions.find((s) => s.id === a.sanction_id);
+          if (x && !x.lifted_at) {
+            x.lifted_at = NOW();
+            x.lifted_note = `Review granted${a.decision_note ? `: ${a.decision_note}` : ''}`;
+          }
+        }
+        return { id: a.id, status: a.status } as T;
+      }
       case 'change_code':
         if (String(args.new_code).length < 8) throw new AppError('The new passcode must be 8 to 64 characters.');
         backend.adminCode = String(args.new_code);
@@ -424,6 +699,10 @@ export const ownerApi: typeof OwnerReal = guard({
       located_at: null,
       verified: false,
       verified_at: null,
+      delivery_mode: 'none',
+      delivery_fee: 0,
+      delivery_free_over: 0,
+      delivery_note: '',
       created_at: NOW(),
       ...input,
     } as any;
@@ -628,13 +907,27 @@ export const ownerApi: typeof OwnerReal = guard({
 
 const storeBrief = (storeId: string) => {
   const s = need(backend.stores.find((x) => x.id === storeId), 'Store not found');
-  return { id: s.id, name: s.name, currency: s.currency, phone: s.phone, payment_info: s.payment_info, logo_url: s.logo_url };
+  return { id: s.id, name: s.name, currency: s.currency, phone: s.phone, payment_info: s.payment_info, logo_url: s.logo_url, verified: s.verified };
 };
 
 export const customerApi: typeof CustomerReal = guard({
+  pickShops: async (q, pos) => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const dist = (s: { lat: number | null; lng: number | null }) =>
+      pos && s.lat !== null && s.lng !== null
+        ? Math.round(km(pos.lat, pos.lng, s.lat, s.lng) * 100) / 100
+        : null;
+    return backend.stores
+      .filter((s) => ownerVisible(s.owner_id))
+      .filter((s) => words.every((w) => s.name.toLowerCase().includes(w) || s.location.toLowerCase().includes(w) || s.code.toLowerCase() === w))
+      .map((s) => ({ id: s.id, name: s.name, kind: s.kind, code: s.code, location: s.location, logo_url: s.logo_url, verified: s.verified, rating_avg: s.rating_avg, rating_count: s.rating_count, distance_km: dist(s) }))
+      .sort((a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9) || a.name.localeCompare(b.name))
+      .slice(0, 30);
+  },
   searchStores: async (q) => {
     const c = q.trim().toLowerCase();
     return backend.stores
+      .filter((s) => ownerVisible(s.owner_id) || s.owner_id === backend.session?.user.id)
       .filter((s) => !c || [s.name, s.location, s.description, s.code].some((v) => v.toLowerCase().includes(c)))
       .map((s) => ({ ...s, products: [{ count: backend.products.filter((p) => p.store_id === s.id && p.active).length }] }));
   },
@@ -642,6 +935,7 @@ export const customerApi: typeof CustomerReal = guard({
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const out: NearbyStore[] = [];
     for (const s of backend.stores) {
+      if (!ownerVisible(s.owner_id)) continue;
       if (s.lat == null || s.lng == null) continue;
       const d = km(lat, lng, s.lat, s.lng);
       if (d > radiusKm) continue;
@@ -686,11 +980,20 @@ export const customerApi: typeof CustomerReal = guard({
   },
   placeOrder: async (input) => {
     const profile = need(backend.profiles.find((p) => p.id === uid()), 'Sign in to place an order');
+    guardWrite();
     if (profile.role !== 'customer') throw new AppError('Only customer accounts can place orders');
     if (input.name.trim().length < 2) throw new AppError('Enter your name');
     if (input.phone.trim().length < 7) throw new AppError('Enter a valid phone number');
     if (!input.items.length) throw new AppError('Your cart is empty');
     const store = need(backend.stores.find((s) => s.id === input.storeId), 'Store not found');
+    if (standingOf(store.owner_id) !== 'good') throw new AppError('This business cannot take orders right now.');
+    const walkin = profile.walkin === true;
+    const fulfilment = walkin ? 'pickup' : (input.fulfilment ?? 'pickup');
+    const address = (input.address ?? '').trim();
+    if (fulfilment === 'delivery') {
+      if (store.delivery_mode === 'none') throw new AppError('This business does not deliver. Please collect your order from the shop.');
+      if (address.length < 5) throw new AppError('Enter the place to deliver to');
+    }
     const order: Order = {
       id: nextId('order'),
       code: code('ORD'),
@@ -705,6 +1008,11 @@ export const customerApi: typeof CustomerReal = guard({
       status: 'placed',
       payment_status: 'awaiting',
       payment_approved_at: null,
+      fulfilment,
+      delivery_address: fulfilment === 'delivery' ? address : '',
+      delivery_fee: 0,
+      customer_code: profile.customer_code ?? '',
+      in_shop: walkin,
       created_at: NOW(),
       updated_at: NOW(),
       items: [],
@@ -713,14 +1021,20 @@ export const customerApi: typeof CustomerReal = guard({
     let total = 0;
     for (const line of input.items) {
       const p = need(backend.products.find((x) => x.id === line.productId && x.store_id === store.id && x.active), 'An item in your cart is no longer available');
-      if (p.track_stock && p.stock < line.qty) throw new AppError(`${p.name} has only ${p.stock} ${p.unit} left`);
+      if (p.track_stock && p.stock < line.qty) throw new AppError(`${p.name} does not have enough in stock. Please lower the amount.`);
       if (p.track_stock) p.stock -= line.qty;
       items.push({ id: nextId('oi'), order_id: order.id, product_id: p.id, name: p.name, unit: p.unit, image_url: p.image_url, price: p.price, qty: line.qty });
       total += round2(p.price * line.qty);
     }
+    let fee = 0;
+    if (fulfilment === 'delivery' && store.delivery_mode === 'paid') {
+      fee = store.delivery_free_over > 0 && total >= store.delivery_free_over ? 0 : store.delivery_fee;
+    }
     order.items = items;
-    order.total = round2(total);
+    order.delivery_fee = fee;
+    order.total = round2(total + fee);
     backend.orders.push(order);
+    chatOrderNote(order, store.payment_info);
     return { ...order };
   },
   listMyOrders: async (userId) =>
@@ -741,9 +1055,352 @@ export const customerApi: typeof CustomerReal = guard({
 
 // ------------------------------------------------------------------ oauth
 
+
+// -------------------------------------------------------------------- chat
+
+let stamp = 0;
+/** Strictly increasing times, so two messages sent in the same millisecond keep their order. */
+const tick = () => {
+  stamp = Math.max(stamp + 1, Date.now());
+  return new Date(stamp).toISOString();
+};
+
+function chatInsert(
+  conversationId: string,
+  senderId: string | null,
+  role: FakeMessage['sender_role'],
+  kind: FakeMessage['kind'],
+  body: string,
+  orderId: string | null = null,
+): FakeMessage {
+  const m: FakeMessage = {
+    id: nextId('msg'),
+    n: backend.messages.length + 1,
+    conversation_id: conversationId,
+    sender_id: senderId,
+    sender_role: role,
+    kind,
+    body,
+    order_id: orderId,
+    created_at: tick(),
+    deleted_at: null,
+  };
+  backend.messages.push(m);
+  return m;
+}
+
+function chatEnsure(storeId: string, customerId: string): FakeConversation {
+  let c = backend.conversations.find((x) => x.store_id === storeId && x.customer_id === customerId);
+  if (!c) {
+    c = { id: nextId('conv'), store_id: storeId, customer_id: customerId, customer_read: 0, store_read: 0 };
+    backend.conversations.push(c);
+  }
+  return c;
+}
+
+/** Every order opens (or continues) the chat and puts the order and how to pay at the top of it. */
+function chatOrderNote(o: Order, paymentInfo: string) {
+  const store = need(backend.stores.find((s) => s.id === o.store_id), 'Store not found');
+  const c = chatEnsure(o.store_id, need(o.customer_id, 'Sign in first'));
+  const n = o.items?.length ?? 0;
+  const body =
+    `Order ${o.code} placed: ${n} ${n === 1 ? 'item' : 'items'}, ` +
+    `${o.fulfilment === 'delivery' ? `delivery to ${o.delivery_address}` : 'collect from the business'}. Total ${o.currency} ${o.total}.` +
+    (store.delivery_mode === 'arrange' && o.fulfilment === 'delivery' ? '\nThe delivery price is agreed here in the chat.' : '') +
+    (paymentInfo.trim() ? `\nHow to pay: ${paymentInfo.trim()}` : '\nThe business will tell you how to pay here.') +
+    '\nAfter you pay, tell the business here, with the payment code if you have one.';
+  chatInsert(c.id, null, 'system', 'order', body, o.id);
+}
+
+const partyOf = (c: FakeConversation): 'customer' | 'owner' | null => {
+  const me = uid();
+  if (c.customer_id === me) return 'customer';
+  const st = backend.stores.find((s) => s.id === c.store_id);
+  return st && st.owner_id === me ? 'owner' : null;
+};
+const myConversation = (id: string) => {
+  const c = need(backend.conversations.find((x) => x.id === id), 'You are not part of this chat');
+  const party = need(partyOf(c), 'You are not part of this chat');
+  return { c, party };
+};
+const unreadFor = (c: FakeConversation, party: 'customer' | 'owner') =>
+  backend.messages.filter(
+    (m) =>
+      m.conversation_id === c.id &&
+      !m.deleted_at &&
+      (party === 'customer' ? m.sender_role === 'owner' && m.n > c.customer_read : m.sender_role !== 'owner' && m.n > c.store_read),
+  ).length;
+
+export const chatApi: typeof ChatReal = guard({
+  openChat: async (storeId, customerId) => {
+    const me = uid();
+    need(backend.stores.find((s) => s.id === storeId), 'Store not found');
+    if (customerId && customerId !== me) {
+      const st = backend.stores.find((s) => s.id === storeId)!;
+      if (st.owner_id !== me) throw new AppError('Only customers can start a chat with a business');
+      if (!backend.orders.some((o) => o.store_id === storeId && o.customer_id === customerId)) throw new AppError('This customer has not ordered from you yet');
+      return chatEnsure(storeId, customerId).id;
+    }
+    const profile = backend.profiles.find((p) => p.id === me);
+    if (profile?.role !== 'customer') throw new AppError('Only customers can start a chat with a business');
+    return chatEnsure(storeId, me).id;
+  },
+  listChats: async (storeId) => {
+    const me = uid();
+    if (storeId && backend.stores.find((s) => s.id === storeId)?.owner_id !== me) throw new AppError('You do not own this business');
+    return backend.conversations
+      .filter((c) => {
+        const st = backend.stores.find((s) => s.id === c.store_id);
+        return storeId ? c.store_id === storeId : c.customer_id === me || st?.owner_id === me;
+      })
+      .map((c): ChatSummary & { sort: number } => {
+        const st = need(backend.stores.find((s) => s.id === c.store_id), 'Store not found');
+        const cu = need(backend.profiles.find((p) => p.id === c.customer_id), 'Customer not found');
+        const msgs = backend.messages.filter((m) => m.conversation_id === c.id);
+        const last = msgs[msgs.length - 1];
+        return {
+          id: c.id,
+          store_id: c.store_id,
+          store_name: st.name,
+          store_logo_url: st.logo_url ?? null,
+          store_verified: !!st.verified,
+          customer_id: c.customer_id,
+          customer_name: cu.full_name,
+          customer_code: cu.customer_code ?? null,
+          last_at: last?.created_at ?? '',
+          last_body: !last ? '' : last.deleted_at ? 'Message deleted' : last.body.slice(0, 120),
+          last_sender: last?.sender_role ?? null,
+          unread: unreadFor(c, c.customer_id === me ? 'customer' : 'owner'),
+          sort: last?.n ?? 0,
+        };
+      })
+      .sort((a, b) => b.sort - a.sort)
+      .map(({ sort: _sort, ...row }) => row);
+  },
+  chatUnread: async () => {
+    const me = uid();
+    return backend.conversations.reduce((sum, c) => {
+      const st = backend.stores.find((s) => s.id === c.store_id);
+      if (c.customer_id === me) return sum + unreadFor(c, 'customer');
+      if (st?.owner_id === me) return sum + unreadFor(c, 'owner');
+      return sum;
+    }, 0);
+  },
+  loadChat: async (conversationId, before, limit = 100) => {
+    const { c, party } = myConversation(conversationId);
+    const st = need(backend.stores.find((s) => s.id === c.store_id), 'Store not found');
+    const cu = need(backend.profiles.find((p) => p.id === c.customer_id), 'Customer not found');
+    const all = backend.messages.filter((m) => m.conversation_id === c.id && (!before || m.created_at < before));
+    const page = all.slice(-Math.min(Math.max(limit, 1), 200));
+    const toRow = (m: FakeMessage): ChatMessage => ({
+      id: m.id,
+      sender_role: m.sender_role,
+      kind: m.kind,
+      body: m.deleted_at ? null : m.body,
+      deleted: !!m.deleted_at,
+      mine: m.sender_id === uid(),
+      order_id: m.order_id,
+      order_code: m.order_id ? (backend.orders.find((o) => o.id === m.order_id)?.code ?? null) : null,
+      created_at: m.created_at,
+    });
+    return {
+      conversation: {
+        id: c.id,
+        role: party,
+        store_id: st.id,
+        store_name: st.name,
+        store_logo_url: st.logo_url ?? null,
+        store_verified: !!st.verified,
+        store_payment_info: st.payment_info,
+        store_phone: st.phone,
+        customer_name: cu.full_name,
+        customer_code: cu.customer_code ?? null,
+      },
+      messages: page.map(toRow),
+      has_more: all.length > page.length,
+    } satisfies ChatDetail;
+  },
+  sendChat: async (conversationId, body, opts = {}) => {
+    const { c, party } = myConversation(conversationId);
+    guardWrite();
+    const kind = opts.kind ?? 'text';
+    if (kind === 'payment' && party !== 'customer') throw new AppError('Only the customer can send a payment message');
+    const text = body.trim();
+    if (!text) throw new AppError('Write a message first');
+    if (text.length > 2000) throw new AppError('That message is too long');
+    if (opts.orderId && !backend.orders.some((o) => o.id === opts.orderId && o.store_id === c.store_id && o.customer_id === c.customer_id)) {
+      throw new AppError('That order does not belong to this chat');
+    }
+    const m = chatInsert(c.id, uid(), party, kind, text, opts.orderId ?? null);
+    if (party === 'customer') c.customer_read = m.n;
+    else c.store_read = m.n;
+    return { id: m.id, created_at: m.created_at };
+  },
+  pushMessage: async (messageId) => {
+    backend.pushed.push(messageId);
+  },
+  markChatRead: async (conversationId) => {
+    const { c, party } = myConversation(conversationId);
+    const top = backend.messages.reduce((n, m) => (m.conversation_id === c.id ? Math.max(n, m.n) : n), 0);
+    if (party === 'customer') c.customer_read = top;
+    else c.store_read = top;
+  },
+  deleteChatMessage: async (messageId) => {
+    const m = need(backend.messages.find((x) => x.id === messageId && x.sender_id === uid()), 'You can only delete your own messages');
+    if (m.kind !== 'text' && m.kind !== 'payment') throw new AppError('This message cannot be deleted');
+    m.deleted_at ??= NOW();
+  },
+  reportChat: async (conversationId, reason, messageId) => {
+    const { c, party } = myConversation(conversationId);
+    const why = reason.trim();
+    if (why.length < 5) throw new AppError('Tell us what went wrong, in a few words');
+    if (backend.chatReports.some((r) => r.conversation_id === c.id && r.reporter_id === uid() && (r.status === 'open' || r.status === 'authorized'))) {
+      throw new AppError('You already reported this chat. The AXON team is looking at it.');
+    }
+    backend.chatReports.push({
+      id: nextId('rep'),
+      conversation_id: c.id,
+      reporter_id: uid(),
+      reporter_role: party,
+      message_id: messageId ?? null,
+      reason: why,
+      status: 'open',
+      created_at: NOW(),
+      decided_at: null,
+      decision_note: '',
+    });
+    backend.chatAudit.push({ report_id: backend.chatReports[backend.chatReports.length - 1].id, action: 'report_filed', detail: `by the ${party}`, at: NOW() });
+  },
+  registerPushToken: async (token) => {
+    backend.pushTokens = backend.pushTokens.filter((t) => t.token !== token);
+    backend.pushTokens.push({ token, user_id: uid() });
+  },
+  unregisterPushToken: async (token) => {
+    backend.pushTokens = backend.pushTokens.filter((t) => !(t.token === token && t.user_id === uid()));
+  },
+});
+
+
+// ------------------------------------------------- standing, review requests, ratings
+
+export const moderationApi: typeof ModerationReal = guard({
+  myStanding: async (): Promise<MyStanding> => {
+    const me = uid();
+    const live = liveSanctions(me);
+    return {
+      standing: standingOf(me),
+      sanctions: live
+        .sort((a, b) => LEVEL[b.kind] - LEVEL[a.kind])
+        .map((x) => {
+          const mine = backend.appeals.filter((a) => a.sanction_id === x.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+          const last = mine[0] ?? null;
+          const denied = mine.find((a) => a.status === 'denied');
+          const waitUntil = denied?.decided_at ? Date.parse(denied.decided_at) + 7 * DAY : 0;
+          return {
+            id: x.id,
+            kind: x.kind,
+            reason: x.reason,
+            created_at: x.created_at,
+            ends_at: x.ends_at,
+            evasion: !!x.evasion_of,
+            appeal: last
+              ? { id: last.id, status: last.status, message: last.message, created_at: last.created_at, decided_at: last.decided_at, decision_note: last.decision_note }
+              : null,
+            next_appeal_at: denied && waitUntil ? new Date(waitUntil).toISOString() : null,
+            can_appeal: !mine.some((a) => a.status === 'open') && waitUntil <= Date.now() && mine.length < 5,
+          };
+        }),
+    };
+  },
+  requestReview: async (sanctionId, message) => {
+    const x = backend.sanctions.find((s) => s.id === sanctionId && s.user_id === uid() && isLive(s));
+    if (!x) throw new AppError('There is nothing to review here.');
+    const text = message.trim();
+    if (text.length < 10) throw new AppError('Tell us why, in a few words (at least 10 characters).');
+    if (backend.appeals.some((a) => a.sanction_id === x.id && a.status === 'open')) throw new AppError('You already asked for a review. We will answer here.');
+    backend.appeals.push({ id: nextId('appeal'), sanction_id: x.id, user_id: uid(), message: text, status: 'open', created_at: NOW(), decided_at: null, decision_note: '' });
+  },
+});
+
+const ratingOf = (storeId: string) => {
+  // each customer counts once: their newest review
+  const latest = new Map<string, number>();
+  [...backend.reviews]
+    .filter((r) => r.store_id === storeId)
+    .sort((a, b) => a.updated_at.localeCompare(b.updated_at))
+    .forEach((r) => latest.set(r.customer_id, r.rating));
+  const all = [...latest.values()];
+  return { avg: all.length ? Math.round((all.reduce((a, b) => a + b, 0) / all.length) * 100) / 100 : 0, count: all.length };
+};
+const refreshRating = (storeId: string) => {
+  const store = backend.stores.find((s) => s.id === storeId);
+  if (!store) return;
+  const r = ratingOf(storeId);
+  store.rating_avg = r.avg;
+  store.rating_count = r.count;
+};
+
+export const reviewsApi: typeof ReviewsReal = guard({
+  submitReview: async (orderId, rating, comment = '') => {
+    const o = backend.orders.find((x) => x.id === orderId);
+    if (!o || o.customer_id !== uid()) throw new AppError('You can only rate a business you ordered from.');
+    guardWrite();
+    if (o.status === 'cancelled' || !(o.status === 'complete' || o.in_shop)) throw new AppError('You can rate this business once your order is complete.');
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new AppError('Choose from 1 to 5 stars.');
+    if (comment.trim().length > 500) throw new AppError('Keep your comment under 500 characters.');
+    const now = NOW();
+    let r = backend.reviews.find((x) => x.order_id === orderId);
+    if (r) Object.assign(r, { rating, comment: comment.trim(), updated_at: now });
+    else {
+      r = { id: nextId('rev'), store_id: o.store_id, customer_id: uid(), order_id: orderId, rating, comment: comment.trim(), created_at: now, updated_at: now };
+      backend.reviews.push(r);
+    }
+    refreshRating(o.store_id);
+    const s = ratingOf(o.store_id);
+    return { id: r.id, rating_avg: s.avg, rating_count: s.count };
+  },
+  skipReview: async (orderId) => {
+    guardWrite();
+    if (backend.orders.some((o) => o.id === orderId && o.customer_id === uid())) backend.skippedReviews.push(orderId);
+  },
+  reviewableOrders: async (): Promise<ReviewableOrder[]> =>
+    backend.orders
+      .filter((o) => o.customer_id === uid() && o.status === 'complete' && !backend.skippedReviews.includes(o.id) && !backend.reviews.some((r) => r.order_id === o.id))
+      .slice(-5)
+      .reverse()
+      .map((o) => {
+        const s = need(backend.stores.find((x) => x.id === o.store_id), 'Store not found');
+        return { order_id: o.id, order_code: o.code, store_id: s.id, store_name: s.name, store_logo_url: s.logo_url ?? null, store_verified: !!s.verified };
+      }),
+  myReviews: async (): Promise<MyReview[]> =>
+    backend.reviews.filter((r) => r.customer_id === uid()).map((r) => ({ order_id: r.order_id, store_id: r.store_id, rating: r.rating, comment: r.comment, created_at: r.created_at })),
+  storeReviews: async (storeId, before, limit = 30): Promise<StoreReviews> => {
+    const s = need(backend.stores.find((x) => x.id === storeId), 'Store not found');
+    if (s.owner_id !== uid() && !ownerVisible(s.owner_id)) throw new AppError('Store not found');
+    const latest = new Map<string, (typeof backend.reviews)[number]>();
+    [...backend.reviews].filter((r) => r.store_id === storeId).sort((a, b) => a.updated_at.localeCompare(b.updated_at)).forEach((r) => latest.set(r.customer_id, r));
+    const everyone = [...latest.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const list = everyone.filter((r) => !before || r.created_at < before).slice(0, limit);
+    const stars = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 } as StoreReviews['stars'];
+    everyone.forEach((r) => (stars[String(r.rating) as keyof typeof stars] += 1));
+    const sum = ratingOf(storeId);
+    return {
+      rating_avg: sum.avg,
+      rating_count: sum.count,
+      stars,
+      reviews: list.map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        comment: r.comment,
+        created_at: r.created_at,
+        name: (backend.profiles.find((p) => p.id === r.customer_id)?.full_name ?? '').split(' ')[0] || 'A customer',
+      })),
+    };
+  },
+});
+
 export const oauthApi: typeof OAuthReal = {
-  PROVIDER_LABEL: { tribridge: 'TriBridge', google: 'Google' },
-  getEnabledProviders: async () => ({ tribridge: true, google: backend.social.google }),
+  PROVIDER_LABEL: { tribridge: 'TriBridge' },
   signInWithProvider: async (provider) => {
     if (backend.offline) throw netError();
     if (backend.social.error) throw new AppError(backend.social.error);

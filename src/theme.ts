@@ -1,4 +1,8 @@
-export const colors = {
+import { create } from 'zustand';
+
+export type ThemeMode = 'dark' | 'light';
+
+const dark = {
   bg: '#06060f',
   dk: '#0c0c18',
   card: '#11111c',
@@ -19,7 +23,93 @@ export const colors = {
   red: '#ff3a52',
   purple: '#7c5cf6',
   white: '#ffffff',
-} as const;
+};
+
+export type Palette = Record<keyof typeof dark, string>;
+
+const light: Palette = {
+  bg: '#f3f4fa',
+  dk: '#ffffff',
+  card: '#ffffff',
+  card2: '#eceef6',
+  border: '#e1e4ef',
+  border2: '#cdd2e2',
+  blue: '#0057b8',
+  blueLight: '#1a64d6',
+  blueDark: '#003d8a',
+  pink: '#e0115c',
+  pinkLight: '#f0508a',
+  pinkDark: '#a8003f',
+  text: '#14141f',
+  off: '#4a4a66',
+  muted: '#6a6a84',
+  green: '#0b8f63',
+  amber: '#b86e00',
+  red: '#d1233b',
+  purple: '#6544e6',
+  white: '#ffffff',
+};
+
+const PALETTES: Record<ThemeMode, Palette> = { dark, light };
+
+let currentMode: ThemeMode = 'dark';
+
+/**
+ * The colours of the screen the person is looking at. Each one is read when it is used, so it
+ * follows the dark/light switch. Styles that are built once (StyleSheet.create) must be written
+ * with themed() below so they are built again after a switch.
+ */
+export const colors = {} as Readonly<Palette>;
+for (const key of Object.keys(dark) as (keyof Palette)[]) {
+  Object.defineProperty(colors, key, { get: () => PALETTES[currentMode][key], enumerable: true });
+}
+
+interface ThemeState {
+  mode: ThemeMode;
+}
+
+/** Screens read this to know when to start again with the new colours. */
+export const useThemeStore = create<ThemeState>(() => ({ mode: 'dark' }));
+
+export function getThemeMode(): ThemeMode {
+  return currentMode;
+}
+
+export function setThemeMode(mode: ThemeMode): void {
+  if (mode !== 'dark' && mode !== 'light') return;
+  currentMode = mode;
+  useThemeStore.setState({ mode });
+}
+
+/** The current mode, as a hook (the screen redraws when it changes). */
+export function useThemeMode(): ThemeMode {
+  return useThemeStore((s) => s.mode);
+}
+
+/**
+ * A set of styles (or any object that holds colours) that is built the first time it is used and
+ * built again when the mode changes. Use it in place of a bare StyleSheet.create at the top of a file.
+ */
+export function themed<T extends object>(make: () => T): T {
+  let cache: T | undefined;
+  let builtFor: ThemeMode | undefined;
+  const live = (): T => {
+    if (!cache || builtFor !== currentMode) {
+      cache = make();
+      builtFor = currentMode;
+    }
+    return cache;
+  };
+  return new Proxy({} as T, {
+    get: (_t, key) => (live() as Record<PropertyKey, unknown>)[key],
+    has: (_t, key) => key in live(),
+    ownKeys: () => Reflect.ownKeys(live()),
+    getOwnPropertyDescriptor: (_t, key) => {
+      const d = Reflect.getOwnPropertyDescriptor(live(), key);
+      return d ? { ...d, configurable: true } : undefined;
+    },
+  });
+}
 
 /** Soft tinted backgrounds for badges and banners. */
 export function tint(hex: string, alpha = 0.12): string {
@@ -31,21 +121,21 @@ export function tint(hex: string, alpha = 0.12): string {
 }
 
 /**
- * AXON uses one typeface, Patrick Hand. It has a single weight, so hierarchy comes from size and
- * colour. Change the name here (and in App.tsx) to switch the whole app to another font.
+ * AXON uses Inter, a clean typeface made for business and screen use. It comes in four weights, so
+ * headings are bold and body text is regular. Change the names here (and in App.tsx) to switch the
+ * whole app to another typeface.
  */
-const PATRICK = 'PatrickHand_400Regular';
 export const fonts = {
-  head: PATRICK,
-  headBold: PATRICK,
-  ui: PATRICK,
-  body: PATRICK,
-  bodyMed: PATRICK,
-  bodyBold: PATRICK,
+  head: 'Inter_700Bold',
+  headBold: 'Inter_700Bold',
+  ui: 'Inter_500Medium',
+  body: 'Inter_400Regular',
+  bodyMed: 'Inter_500Medium',
+  bodyBold: 'Inter_600SemiBold',
 } as const;
 
-/** Patrick Hand has a smaller x-height than most fonts, so sizes written in the code are scaled up a little. */
-export const FONT_SCALE = 1.14;
+/** Inter is drawn at a normal size, so the sizes written in the code are used as they are. */
+export const FONT_SCALE = 1;
 export const fs = (n: number): number => Math.round(n * FONT_SCALE * 2) / 2;
 
 export const radius = { sm: 8, md: 12, lg: 16, xl: 22, pill: 999 } as const;

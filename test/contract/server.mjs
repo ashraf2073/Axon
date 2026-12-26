@@ -27,6 +27,13 @@ if (process.env.AXON_SCHEMA_PARTS) {
   await db.exec(readFileSync(path.join(here, '../../supabase/schema.sql'), 'utf8'));
 }
 
+// The schema carries no passcode; the tests set their own (not a real one).
+if (process.env.AXON_TEST_ADMIN_CODE) {
+  await db.query("update public.axon_admin set code_hash = extensions.crypt($1, extensions.gen_salt('bf', 4)) where id", [
+    process.env.AXON_TEST_ADMIN_CODE,
+  ]);
+}
+
 // ---------------------------------------------------------------- metadata
 
 const fks = (
@@ -325,7 +332,7 @@ async function control(pathname, body) {
     await db.query(
       `insert into auth.users (id, email, encrypted_password, raw_user_meta_data)
        values ($1, $2, extensions.crypt($3, extensions.gen_salt('bf')), $4)`,
-      [id, body.email, body.password || 'secret-pass-1', JSON.stringify({ axon_role: body.role, full_name: body.name, phone: body.phone || '0700000000' })],
+      [id, body.email, body.password || 'secret-pass-1', JSON.stringify({ axon_role: body.role, full_name: body.name, phone: body.phone || '0700000000', ...(body.walkin ? { axon_walkin: 'true' } : {}) })],
     );
     return { id };
   }

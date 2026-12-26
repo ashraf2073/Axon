@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
-import { colors, radius, tint } from '../theme';
+import { colors, radius, tint, themed } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
@@ -123,7 +123,7 @@ export function MenuRow({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 14 },
   box: {
     width: 22,
@@ -165,4 +165,4 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   menuIcon: { width: 38, height: 38, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
-});
+}));

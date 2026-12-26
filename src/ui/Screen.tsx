@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, radius } from '../theme';
+import { colors, radius, themed } from '../theme';
 import { Icon } from './Icon';
 import { Text } from './Text';
 
@@ -126,7 +126,7 @@ export function Header({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   footer: {
     paddingHorizontal: 16,
@@ -154,4 +154,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-});
+}));

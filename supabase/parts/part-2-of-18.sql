@@ -1,4 +1,4 @@
--- AXON database setup, part 2 of 8. Run the parts in order, one at a time.
+-- AXON database setup, part 2 of 18. Run the parts in order, one at a time.
 -- When this part says Success, open the next one. Do not skip any.
 
 
@@ -21,8 +21,10 @@ create index if not exists axon_feedback_user_idx on public.axon_feedback (user_
 -- Admin passcode (hashed) and a log of failed attempts used for lock-outs.
 create table if not exists public.axon_admin (
   id boolean primary key default true check (id),
-  code_hash text not null
+  code_hash text
 );
+-- Older copies of this file made the hash mandatory (and filled it with a sample passcode).
+alter table public.axon_admin alter column code_hash drop not null;
 create table if not exists public.axon_attempts (
   id bigint generated always as identity primary key,
   kind text not null,

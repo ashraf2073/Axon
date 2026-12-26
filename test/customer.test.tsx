@@ -50,6 +50,8 @@ test('a customer finds the store, fills a cart and places an order', async () =>
 async function placeOrderThroughTheScreens(seconds: number) {
   autoLogout.seconds = seconds;
   const w = seedWorld();
+  // only people who joined in the shop (a shared phone) are logged out after ordering
+  backend.profiles.find((p) => p.id === w.customer.id)!.walkin = true;
   await giveConsent();
   loginAs(w.customer.id);
   await openApp();

@@ -16,6 +16,7 @@ import { Badge, Chip, ChipWrap } from '../../ui/Chips';
 import { MenuRow, Notice } from '../../ui/Fields';
 import { Input } from '../../ui/Input';
 import { Card, Row, SectionTitle } from '../../ui/Layout';
+import { ThemeToggle } from '../../ui/ThemeToggle';
 import { Header, Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
 import { Text } from '../../ui/Text';
@@ -79,7 +80,7 @@ export function SettingsScreen({ navigation }: Props) {
       waiting > 0
         ? ` ${waiting} saved ${waiting === 1 ? 'item is' : 'items are'} still waiting to be sent. They stay on this phone and go out after you log in again.`
         : '';
-    Alert.alert('Sign out?', `You will need your email and password to log in again.${note}`, [
+    Alert.alert('Sign out?', `You will need your ${profile.walkin ? 'phone number' : 'email'} and password to log in again.${note}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', onPress: () => void signOut() },
     ]);
@@ -127,12 +128,19 @@ export function SettingsScreen({ navigation }: Props) {
             <Text v="h3" numberOfLines={1}>
               {profile.full_name}
             </Text>
-            <Text v="small" numberOfLines={1}>
-              {profile.email}
-            </Text>
+            {profile.walkin ? null : (
+              <Text v="small" numberOfLines={1}>
+                {profile.email}
+              </Text>
+            )}
             <Text v="small" numberOfLines={1}>
               {profile.phone}
             </Text>
+            {profile.customer_code ? (
+              <Text v="tiny" color={colors.blueLight} numberOfLines={1}>
+                Customer ID {profile.customer_code}
+              </Text>
+            ) : null}
           </View>
           <Badge label={owner ? 'Store owner' : 'Customer'} color={owner ? colors.pink : colors.blueLight} />
         </Row>
@@ -151,6 +159,14 @@ export function SettingsScreen({ navigation }: Props) {
         />
       </Card>
 
+      <SectionTitle title="Appearance" />
+      <Card style={{ alignItems: 'flex-start' }}>
+        <Text v="body" style={{ marginBottom: 10 }}>
+          Light or dark. AXON remembers your choice.
+        </Text>
+        <ThemeToggle />
+      </Card>
+
       <SectionTitle title="Date format" />
       <ChipWrap>
         {DATE_FORMATS.map((f) => (
@@ -158,8 +174,12 @@ export function SettingsScreen({ navigation }: Props) {
         ))}
       </ChipWrap>
 
-      <SectionTitle title="Security" />
-      <MenuRow icon="lock" label="Change password" onPress={() => navigation.navigate('ChangePassword')} color={colors.amber} />
+      {profile.walkin ? null : (
+        <>
+          <SectionTitle title="Security" />
+          <MenuRow icon="lock" label="Change password" onPress={() => navigation.navigate('ChangePassword')} color={colors.amber} />
+        </>
+      )}
 
       <SectionTitle title="Help and information" />
       <MenuRow icon="edit-3" label="Suggestions and feedback" onPress={() => navigation.navigate('Suggestions')} color={colors.pink} />

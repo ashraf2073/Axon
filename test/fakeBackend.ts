@@ -15,7 +15,7 @@ interface Account {
   email: string;
   password: string;
   /** set when the account was created by signing in with TriBridge or Google */
-  provider?: 'tribridge' | 'google';
+  provider?: 'tribridge';
 }
 
 export interface FakeVerification {
@@ -32,6 +32,79 @@ export interface FakeVerification {
   decision_note: string;
   emailed_submitted_at: string | null;
   emailed_decided_at: string | null;
+}
+
+export interface FakeConversation {
+  id: string;
+  store_id: string;
+  customer_id: string;
+  /** the highest message number each side has read */
+  customer_read: number;
+  store_read: number;
+}
+
+export interface FakeMessage {
+  id: string;
+  /** running number: messages are ordered and "read up to" by it */
+  n: number;
+  conversation_id: string;
+  sender_id: string | null;
+  sender_role: 'customer' | 'owner' | 'system';
+  kind: 'text' | 'payment' | 'order' | 'system';
+  body: string;
+  order_id: string | null;
+  created_at: string;
+  deleted_at: string | null;
+}
+
+export interface FakeChatReport {
+  id: string;
+  conversation_id: string;
+  reporter_id: string;
+  reporter_role: 'customer' | 'owner';
+  message_id: string | null;
+  reason: string;
+  status: 'open' | 'authorized' | 'dismissed' | 'closed';
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+}
+
+export interface FakeSanction {
+  id: string;
+  user_id: string | null;
+  kind: 'restrict' | 'suspend' | 'ban';
+  reason: string;
+  email_key: string;
+  phone_key: string;
+  created_at: string;
+  ends_at: string | null;
+  evade_until: string | null;
+  lifted_at: string | null;
+  lifted_note: string;
+  evasion_of: string | null;
+}
+
+export interface FakeAppeal {
+  id: string;
+  sanction_id: string;
+  user_id: string | null;
+  message: string;
+  status: 'open' | 'granted' | 'denied';
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+}
+
+export interface FakeReview {
+  id: string;
+  store_id: string;
+  customer_id: string;
+  order_id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface FakeEmail {
@@ -51,6 +124,10 @@ export const backend = {
   session: null as FakeSession | null,
   listeners: new Set<(event: string, s: FakeSession | null) => void>(),
   accounts: [] as Account[],
+  /** people who joined in a shop: phone number (digits) to their account and password */
+  walkins: {} as Record<string, { id: string; password: string; failed: number; lockedUntil: number }>,
+  /** the in-shop sign-in helper is down */
+  walkinDown: false,
   profiles: [] as Profile[],
   stores: [] as Store[],
   products: [] as Product[],
@@ -66,13 +143,26 @@ export const backend = {
   emailsBroken: false,
   /** the phone's location: what it allows, and where it is */
   location: { access: 'ask' as 'granted' | 'ask' | 'blocked', fix: null as FakeFix | null, settingsOpened: 0 },
-  /** sign in with TriBridge or Google: who would sign in, and whether Google is switched on */
+  /** sign in with TriBridge: who would sign in */
   social: {
-    google: true,
-    people: { tribridge: null, google: null } as Record<'tribridge' | 'google', { email: string; name: string } | null>,
+    people: { tribridge: null } as Record<'tribridge', { email: string; name: string } | null>,
     error: '' as string,
   },
-  adminCode: 'axon2026',
+  /** chat: one conversation for each customer and business, its messages, reports and the admin's reads */
+  conversations: [] as FakeConversation[],
+  messages: [] as FakeMessage[],
+  chatReports: [] as FakeChatReport[],
+  chatAudit: [] as { report_id: string; action: string; detail: string; at: string }[],
+  /** phones told about new messages, and the messages the push helper was asked about */
+  pushTokens: [] as { token: string; user_id: string }[],
+  pushed: [] as string[],
+  /** actions against accounts, requests for a review, and the stars customers gave */
+  sanctions: [] as FakeSanction[],
+  appeals: [] as FakeAppeal[],
+  reviews: [] as FakeReview[],
+  /** orders the customer said "not now" to when asked to rate */
+  skippedReviews: [] as string[],
+  adminCode: 'test-passcode-1234',
   seq: 0,
   /** codes the pretend email service "sent", by email address */
   resetCodes: {} as Record<string, string>,
@@ -123,9 +213,21 @@ export function resetBackend() {
   backend.emails = [];
   backend.emailsBroken = false;
   backend.location = { access: 'ask', fix: null, settingsOpened: 0 };
-  backend.social = { google: true, people: { tribridge: null, google: null }, error: '' };
-  backend.adminCode = 'axon2026';
+  backend.social = { people: { tribridge: null }, error: '' };
+  backend.conversations = [];
+  backend.messages = [];
+  backend.chatReports = [];
+  backend.chatAudit = [];
+  backend.pushTokens = [];
+  backend.pushed = [];
+  backend.sanctions = [];
+  backend.appeals = [];
+  backend.reviews = [];
+  backend.skippedReviews = [];
+  backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
+  backend.walkins = {};
+  backend.walkinDown = false;
   backend.resetCodes = {};
   backend.requireConfirm = false;
   backend.unconfirmed = [];
@@ -159,6 +261,8 @@ export function addAccount(opts: {
     date_format: 'DD/MM/YYYY',
     consent_at: null,
     consent_contact: false,
+    customer_code: opts.role === 'customer' ? `C-${String(backend.profiles.length + 1).padStart(6, '0')}` : undefined,
+    walkin: false,
   };
   backend.profiles.push(profile);
   return profile;
@@ -182,6 +286,12 @@ export function addStore(ownerId: string, over: Partial<Store> = {}): Store {
     located_at: null,
     verified: false,
     verified_at: null,
+    delivery_mode: 'none',
+    delivery_fee: 0,
+    delivery_free_over: 0,
+    delivery_note: '',
+    rating_avg: 0,
+    rating_count: 0,
     created_at: NOW(),
     ...over,
   };

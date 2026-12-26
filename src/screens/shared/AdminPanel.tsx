@@ -10,7 +10,7 @@ import { toast } from '../../lib/toast';
 import { useData } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
 import { colors, radius } from '../../theme';
-import type { AdminVerification, Feedback, FeedbackStatus } from '../../types';
+import type { AdminAppeal, AdminChatReport, AdminSanction, AdminVerification, Feedback, FeedbackStatus } from '../../types';
 import { feedbackStatusColor } from '../../ui/Advice';
 import { Button } from '../../ui/Button';
 import { Badge, Chip, ChipRow } from '../../ui/Chips';
@@ -21,6 +21,8 @@ import { Header, Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
+import { AdminAccounts } from './AdminAccounts';
+import { AdminChatReports } from './AdminChatReports';
 import { AdminVerifications } from './AdminVerifications';
 
 type Props = NativeStackScreenProps<RootParams, 'AdminPanel'>;
@@ -48,7 +50,9 @@ export function AdminPanelScreen({ navigation, route }: Props) {
 
   const { data, loading, refreshing, error, reload, refresh } = useData(async () => {
     let verifyProblem: string | null = null;
-    const [stats, list, verifications] = await Promise.all([
+    let chatProblem: string | null = null;
+    let accountsProblem: string | null = null;
+    const [stats, list, verifications, chatReports, sanctions, appeals] = await Promise.all([
       adminCall<Stats>(code, 'stats'),
       adminCall<Feedback[]>(code, 'list_feedback'),
       // the panel still opens if the verification part of the database has not been set up yet
@@ -56,8 +60,17 @@ export function AdminPanelScreen({ navigation, route }: Props) {
         verifyProblem = friendly(e);
         return null;
       }),
+      adminCall<AdminChatReport[]>(code, 'list_chat_reports').catch((e) => {
+        chatProblem = friendly(e);
+        return null;
+      }),
+      adminCall<AdminSanction[]>(code, 'list_sanctions').catch((e) => {
+        accountsProblem = friendly(e);
+        return null;
+      }),
+      adminCall<AdminAppeal[]>(code, 'list_appeals').catch(() => null),
     ]);
-    return { stats, list, verifications, verifyProblem };
+    return { stats, list, verifications, verifyProblem, chatReports, chatProblem, sanctions, appeals, accountsProblem };
   }, [code]);
 
   const setStatus = async (id: string, status: FeedbackStatus) => {
@@ -143,7 +156,7 @@ export function AdminPanelScreen({ navigation, route }: Props) {
     <Screen onRefresh={refresh} refreshing={refreshing}>
       <Header
         title="Admin"
-        subtitle="Verification and feedback"
+        subtitle="Verification, accounts, chat reports and feedback"
         right={
           <Pressable onPress={() => navigation.goBack()} hitSlop={8} accessibilityRole="button">
             <Text v="small" color={colors.blueLight}>
@@ -172,6 +185,16 @@ export function AdminPanelScreen({ navigation, route }: Props) {
             code={code}
             items={data?.verifications ?? null}
             problem={data?.verifyProblem ?? null}
+            onChanged={reload}
+          />
+
+          <AdminChatReports code={code} items={data?.chatReports ?? null} problem={data?.chatProblem ?? null} onChanged={reload} />
+
+          <AdminAccounts
+            code={code}
+            sanctions={data?.sanctions ?? null}
+            appeals={data?.appeals ?? null}
+            problem={data?.accountsProblem ?? null}
             onChanged={reload}
           />
 

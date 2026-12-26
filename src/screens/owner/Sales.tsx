@@ -1,4 +1,4 @@
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { approvePayment, deleteSale, setOrderStatus } from '../../api/owner';
@@ -10,10 +10,10 @@ import { openLink } from '../../lib/links';
 import { toast } from '../../lib/toast';
 import { discardQueued, isQueuedRow, listProducts, listSales, listStoreOrders } from '../../lib/ownerData';
 import { useData } from '../../lib/useData';
-import type { OwnerTabParams } from '../../nav/types';
+import type { OwnerNav, OwnerTabParams } from '../../nav/types';
 import { useBiz } from '../../state/biz';
 import { useActiveStore, useSession } from '../../state/session';
-import { colors, radius } from '../../theme';
+import { colors, radius, themed } from '../../theme';
 import type { Currency, DateFormat, Order, OrderStatus, Product, Sale } from '../../types';
 import { Button } from '../../ui/Button';
 import { Badge, Chip, ChipRow, Segmented } from '../../ui/Chips';
@@ -31,12 +31,12 @@ import { SellSheet } from './SellSheet';
 type Seg = 'log' | 'orders' | 'customers';
 type OrderFilter = 'open' | 'complete' | 'cancelled' | 'all';
 
-const STATUS_COLOR: Record<OrderStatus, string> = {
+const STATUS_COLOR: Record<OrderStatus, string> = themed(() => ({
   placed: colors.pink,
   processing: colors.blueLight,
   complete: colors.green,
   cancelled: colors.muted,
-};
+}));
 
 export function SalesScreen() {
   const route = useRoute<RouteProp<OwnerTabParams, 'Sales'>>();
@@ -350,6 +350,7 @@ function OrderCard({
   onComplete: () => void;
   onCancel: () => void;
 }) {
+  const nav = useNavigation<OwnerNav>();
   const c = STATUS_COLOR[o.status];
   const awaiting = (o.status === 'placed' || o.status === 'processing') && o.payment_status === 'awaiting';
   return (
@@ -366,7 +367,9 @@ function OrderCard({
         <Row gap={8}>
           <Text v="bodyMed">{o.customer_name}</Text>
           {returning ? <Badge label="Returning customer" color={colors.green} /> : null}
+          <Badge label={o.in_shop ? 'In the shop' : 'Online'} color={o.in_shop ? colors.amber : colors.blueLight} />
         </Row>
+        {o.customer_code ? <Text v="tiny">Customer ID {o.customer_code}</Text> : null}
         {o.customer_phone ? (
           <Pressable onPress={() => void openLink(`tel:${o.customer_phone}`)} accessibilityRole="link" hitSlop={6}>
             <Row gap={6}>
@@ -394,6 +397,18 @@ function OrderCard({
             <Text v="bold">{money(it.price * it.qty, o.currency)}</Text>
           </Row>
         ))}
+        {o.fulfilment === 'delivery' ? (
+          <View style={{ marginTop: 4, marginBottom: 4 }}>
+            <Row gap={6}>
+              <Icon name="truck" size={14} color={colors.amber} />
+              <Text v="bodyMed" color={colors.amber}>
+                Deliver to
+              </Text>
+            </Row>
+            <Text v="small">{o.delivery_address}</Text>
+            {Number(o.delivery_fee) > 0 ? <Text v="tiny">Delivery fee {money(o.delivery_fee, o.currency)} is part of the total.</Text> : null}
+          </View>
+        ) : null}
         <Row justify="space-between" style={{ marginTop: 4 }}>
           <Text v="small">Pay by {payLabel(o.pay_method)}</Text>
           <Text v="numSm" color={colors.green}>
@@ -420,6 +435,17 @@ function OrderCard({
         <View style={{ marginTop: 10, alignItems: 'flex-start' }}>
           <Badge label="Payment approved" color={colors.green} />
         </View>
+      ) : null}
+
+      {o.customer_id ? (
+        <Button
+          title="Chat with the customer"
+          icon="message-circle"
+          variant="outline"
+          size="sm"
+          onPress={() => nav.navigate('Chat', { storeId: o.store_id, customerId: o.customer_id!, title: o.customer_name })}
+          style={{ marginTop: 12 }}
+        />
       ) : null}
 
       {o.status === 'placed' || o.status === 'processing' || o.status === 'complete' ? (
@@ -474,7 +500,7 @@ function PickItemSheet({
         </Text>
       ) : (
         list.map((p) => {
-          const s = stockInfo(p);
+          const s = stockInfo(p, 'owner');
           return (
             <Pressable
               key={p.id}

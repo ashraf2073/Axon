@@ -110,15 +110,52 @@ jobs:
       - name: Number this build, so a newer APK installs over an older one
         working-directory: ${{ steps.app.outputs.dir }}
         run: |
+          # Android only lets an APK install over another when its build number is higher. The
+          # number is the minutes since 1 Jan 2026, so every new build is higher than the last one,
+          # in any repository, however many times each workflow has run.
           node -e '
             const fs = require("fs");
             const j = JSON.parse(fs.readFileSync("app.json", "utf8"));
             j.expo = j.expo || {};
             j.expo.android = j.expo.android || {};
-            j.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
+            j.expo.android.versionCode = Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000);
             fs.writeFileSync("app.json", JSON.stringify(j, null, 2) + "\n");
             console.log("Android versionCode", j.expo.android.versionCode);
           '
+
+      - name: Switch on phone notifications, if Firebase is set up
+        working-directory: ${{ steps.app.outputs.dir }}
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          # Chat messages reach a phone through Firebase. The secret GOOGLE_SERVICES_JSON holds the file
+          # google-services.json from your Firebase project (Project settings, your Android app). It is
+          # optional: without it the app still works and chat still works, only the phone is not nudged.
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "GOOGLE_SERVICES_JSON is not set, so this build has no phone notifications."
+            {
+              echo "### Phone notifications are off in this build"
+              echo "Add the secret GOOGLE_SERVICES_JSON (the google-services.json file from Firebase) and build again. The steps are in README.md under Notifications."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          node -e '
+            const fs = require("fs");
+            let g;
+            try { g = JSON.parse(fs.readFileSync("google-services.json", "utf8")); }
+            catch (e) { console.error("GOOGLE_SERVICES_JSON is not a valid google-services.json file. Paste the whole file, from the first { to the last }."); process.exit(1); }
+            const j = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            const pkg = j.expo.android.package;
+            const ok = Array.isArray(g.client) && g.client.some((c) => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name === pkg);
+            if (!ok) { console.error("This google-services.json is not for the Android app " + pkg + ". In Firebase add an Android app with exactly that package name, then download the file again."); process.exit(1); }
+            j.expo.android.googleServicesFile = "./google-services.json";
+            j.expo.plugins = j.expo.plugins || [];
+            if (!j.expo.plugins.some((p) => (Array.isArray(p) ? p[0] : p) === "expo-notifications")) j.expo.plugins.push("expo-notifications");
+            fs.writeFileSync("app.json", JSON.stringify(j, null, 2) + "\n");
+            console.log("Firebase project " + (g.project_info && g.project_info.project_id) + " is in this build.");
+          '
+          echo "### Phone notifications are on in this build" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create the Android project
         working-directory: ${{ steps.app.outputs.dir }}
@@ -127,6 +164,20 @@ jobs:
       - name: Build the APK
         working-directory: ${{ steps.app.outputs.dir }}/android
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Show who signed this APK
+        working-directory: ${{ steps.app.outputs.dir }}
+        run: |
+          apk="$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          fp="$("$tools/apksigner" verify --print-certs "$apk" | grep -i 'SHA-256 digest' | head -n 1 || true)"
+          {
+            echo "### Signing"
+            echo "${fp:-Signer fingerprint not available}"
+            echo ""
+            echo "An update installs over the old app only when this fingerprint is the same as the one on the app already on the phone, and the build number is higher."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$fp"
 
       - name: Keep the APK
         uses: actions/upload-artifact@v4

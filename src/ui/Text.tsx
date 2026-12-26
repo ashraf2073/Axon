@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text as RNText, type StyleProp, type TextProps, type TextStyle } from 'react-native';
-import { colors, fonts } from '../theme';
+import { colors, fonts, themed } from '../theme';
 
 export type Variant =
   | 'display'
@@ -17,36 +17,35 @@ export type Variant =
   | 'numSm';
 
 /**
- * Every style uses Patrick Hand (see theme.ts). It has one weight, so the styles differ by size
- * and colour. Line heights stay at 1.4 times the size or more: this font's tails (g, y, p) reach
- * the very bottom of its line, and a tighter line would cut them off.
+ * Every style uses Inter (see theme.ts). Headings are bold, body text is regular. Line heights stay
+ * at 1.25 times the size or more so the tails of g, y and p are never cut off.
  */
-const base: Record<Variant, TextStyle> = {
-  display: { fontFamily: fonts.head, fontSize: 36, letterSpacing: 0.6, color: colors.text },
-  h1: { fontFamily: fonts.head, fontSize: 29, letterSpacing: 0.3, color: colors.text },
-  h2: { fontFamily: fonts.headBold, fontSize: 22, letterSpacing: 0.2, color: colors.text },
-  h3: { fontFamily: fonts.headBold, fontSize: 18, color: colors.text },
+const base = themed((): Record<Variant, TextStyle> => ({
+  display: { fontFamily: fonts.head, fontSize: 32, letterSpacing: -0.6, color: colors.text },
+  h1: { fontFamily: fonts.head, fontSize: 26, letterSpacing: -0.4, color: colors.text },
+  h2: { fontFamily: fonts.headBold, fontSize: 21, letterSpacing: -0.2, color: colors.text },
+  h3: { fontFamily: fonts.headBold, fontSize: 17, color: colors.text },
   label: {
     fontFamily: fonts.ui,
-    fontSize: 13,
-    letterSpacing: 1,
+    fontSize: 12,
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
     color: colors.muted,
   },
-  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 23, color: colors.off },
-  bodyMed: { fontFamily: fonts.bodyMed, fontSize: 16, lineHeight: 23, color: colors.text },
-  bold: { fontFamily: fonts.bodyBold, fontSize: 16, color: colors.text },
-  small: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.off },
-  tiny: { fontFamily: fonts.ui, fontSize: 12, letterSpacing: 0.3, color: colors.muted },
-  num: { fontFamily: fonts.head, fontSize: 27, letterSpacing: 0.4, color: colors.text },
-  numSm: { fontFamily: fonts.headBold, fontSize: 19, letterSpacing: 0.2, color: colors.text },
-};
+  body: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.off },
+  bodyMed: { fontFamily: fonts.bodyMed, fontSize: 15, lineHeight: 22, color: colors.text },
+  bold: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.text },
+  small: { fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.off },
+  tiny: { fontFamily: fonts.ui, fontSize: 12, color: colors.muted },
+  num: { fontFamily: fonts.head, fontSize: 26, letterSpacing: -0.4, color: colors.text },
+  numSm: { fontFamily: fonts.headBold, fontSize: 18, letterSpacing: -0.2, color: colors.text },
+}));
 
 /**
- * The shortest line, as a share of the font size, that keeps the whole letter. Patrick Hand's own
- * line is 1.354 times the size, and the tails of g, y and p reach the bottom of it.
+ * The shortest line, as a share of the font size, that keeps the whole letter. Inter's own line is
+ * 1.21 times the size, and the tails of g, y and p reach the bottom of it.
  */
-export const MIN_LINE = 1.4;
+export const MIN_LINE = 1.25;
 
 /**
  * A line height is written in points, not as a share of the size. A style such as body (size 16,

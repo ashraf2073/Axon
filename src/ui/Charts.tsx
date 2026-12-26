@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { money, monthShort } from '../lib/format';
-import { colors, radius } from '../theme';
+import { colors, radius, themed } from '../theme';
 import type { Currency, MonthPoint } from '../types';
 import { Row } from './Layout';
 import { Text } from './Text';
@@ -131,7 +131,7 @@ export function BarRow({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   bars: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 4 },
   col: { flex: 1, alignItems: 'center', minHeight: CHART_H + 24 },
   pair: { height: CHART_H, flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
@@ -143,6 +143,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   track: { height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },
-});
+}));
 
 export const chartRadius = radius.md;

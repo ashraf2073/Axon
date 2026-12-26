@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { colors, radius, tint } from '../theme';
+import { colors, radius, tint, themed } from '../theme';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
@@ -70,7 +70,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, minHeight: 200 },
   empty: { alignItems: 'center', justifyContent: 'center', padding: 28, minHeight: 220 },
   iconWrap: {
@@ -81,4 +81,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: tint(colors.blueLight, 0.12),
   },
-});
+}));

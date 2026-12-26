@@ -1,4 +1,4 @@
-import { IMAGE_BUCKET, VERIFY_BUCKET } from '../config';
+import { IMAGE_BUCKET, VERIFY_BUCKET, WALKIN_FUNCTION } from '../config';
 import {
   AppError,
   EmailNotConfirmed,
@@ -8,7 +8,7 @@ import {
   isEmailNotConfirmed,
   isReauthNeeded,
 } from '../lib/errors';
-import { callVerifyFunction } from '../lib/edge';
+import { callFunction, callVerifyFunction } from '../lib/edge';
 import { supabase } from '../lib/supabase';
 import type { Feedback, FeedbackPriority, FeedbackType, Profile, Role } from '../types';
 
@@ -43,6 +43,27 @@ export async function passwordLogin(email: string, password: string): Promise<vo
     if (isEmailNotConfirmed(error)) throw new EmailNotConfirmed(friendly(error));
     throw new AppError(friendly(error));
   }
+}
+
+/**
+ * Signs a customer in while they are standing in a shop: a name, a phone number and a password.
+ * The phone number is who they are, so the same number always reaches the same account. The server
+ * answers with a one-time key and this turns it into a normal login on this phone.
+ */
+export async function enterShop(input: {
+  name: string;
+  phone: string;
+  password: string;
+}): Promise<{ isNew: boolean; name: string; code: string }> {
+  const out = await callFunction<{ token_hash: string; is_new: boolean; name: string; customer_code: string }>(WALKIN_FUNCTION, {
+    action: 'enter',
+    name: input.name,
+    phone: input.phone,
+    password: input.password,
+  });
+  const { error } = await supabase.auth.verifyOtp({ token_hash: out.token_hash, type: 'magiclink' });
+  if (error) throw new AppError(friendly(error));
+  return { isNew: out.is_new, name: out.name, code: out.customer_code };
 }
 
 // ---- confirm a new account with a code sent by email ----------------------------------------
@@ -169,10 +190,26 @@ export type AdminAction =
   | 'delete_feedback'
   | 'change_code'
   | 'list_verifications'
-  | 'decide_verification';
+  | 'decide_verification'
+  | 'list_chat_reports'
+  | 'decide_chat_report'
+  | 'read_chat'
+  | 'close_chat_report'
+  | 'chat_audit'
+  | 'find_accounts'
+  | 'list_sanctions'
+  | 'list_appeals'
+  | 'sanction'
+  | 'lift_sanction'
+  | 'decide_appeal';
 
 /** Actions that live in axon_admin_verify rather than axon_admin. */
 const VERIFY_ACTIONS: AdminAction[] = ['list_verifications', 'decide_verification'];
+/** Actions that live in axon_admin_chat: reports about chats, and reading a chat once a report is authorized. */
+const CHAT_ACTIONS: AdminAction[] = ['list_chat_reports', 'decide_chat_report', 'read_chat', 'close_chat_report', 'chat_audit'];
+
+/** Actions that live in axon_admin_moderate: ban, suspend, restrict, and the review requests. */
+const MODERATE_ACTIONS: AdminAction[] = ['find_accounts', 'list_sanctions', 'list_appeals', 'sanction', 'lift_sanction', 'decide_appeal'];
 
 const ADMIN_ERRORS: Record<string, string> = {
   bad_code: 'Wrong passcode.',
@@ -182,6 +219,11 @@ const ADMIN_ERRORS: Record<string, string> = {
   bad_request: 'The request was not valid.',
   expired: 'This request is older than 30 days, so it counts as declined. The owner can apply again.',
   already_decided: 'This request was already decided.',
+  not_authorized: 'A chat can only be read after its report is authorized.',
+  already_sanctioned: 'This account already has an equal or stronger action. Lift it first, or choose a stronger one.',
+  no_account: 'That account no longer exists.',
+  reason_needed: 'Write the reason, at least 5 characters. The person will read it.',
+  days_needed: 'Choose how many days the suspension lasts.',
   unknown_action: 'The app and the database are out of sync. Run supabase/schema.sql again.',
 };
 
@@ -191,7 +233,14 @@ export async function adminCall<T = unknown>(
   action: AdminAction,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  const res = await supabase.rpc(VERIFY_ACTIONS.includes(action) ? 'axon_admin_verify' : 'axon_admin', {
+  const fn = CHAT_ACTIONS.includes(action)
+    ? 'axon_admin_chat'
+    : MODERATE_ACTIONS.includes(action)
+      ? 'axon_admin_moderate'
+      : VERIFY_ACTIONS.includes(action)
+        ? 'axon_admin_verify'
+        : 'axon_admin';
+  const res = await supabase.rpc(fn, {
     p_code: code,
     p_action: action,
     p_args: args,
@@ -216,10 +265,10 @@ export async function adminSendDecisionEmail(code: string, id: string, force = f
   await callVerifyFunction({ action: 'decided', code, id, force });
 }
 
-// ---- sign in with TriBridge or Google ------------------------------------------------------
+// ---- sign in with TriBridge ------------------------------------------------------------
 
 /**
- * A person who just arrived through TriBridge or Google has no role yet. Picks "owner" or "customer"
+ * A person who just arrived through TriBridge has no role yet. Picks "owner" or "customer"
  * for them, only while the account is brand new. Returns false when the server says no.
  */
 export async function claimRole(role: Role): Promise<boolean> {

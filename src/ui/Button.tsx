@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, fonts, fs, radius, tint } from '../theme';
+import { colors, fonts, fs, radius, tint, themed } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
@@ -19,14 +19,14 @@ interface Props {
   full?: boolean;
 }
 
-const TEXT_COLOR: Record<ButtonVariant, string> = {
+const TEXT_COLOR = themed((): Record<ButtonVariant, string> => ({
   primary: colors.white,
   blue: colors.white,
   outline: colors.text,
   ghost: colors.blueLight,
   danger: colors.red,
   success: colors.green,
-};
+}));
 
 export function Button({
   title,
@@ -114,7 +114,7 @@ export function Button({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   fill: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   inner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-});
+}));

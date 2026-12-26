@@ -148,3 +148,14 @@ test('the apply script refuses half a Gmail setup and a wrong project address, a
   expect(out).not.toContain('wxyzqrstuvabcdef');
   expect(out).not.toContain('wxyz qrst');
 });
+
+test('every email tells people to check their spam folder and mark the email as not spam', () => {
+  for (const e of manifest) {
+    const text = html(e);
+    expect(text).toContain('Check your spam folder.');
+    expect(text).toMatch(/Not spam/);
+    // the professional typeface, not the handwriting one
+    expect(text).not.toMatch(/Patrick/);
+    expect(text).toContain("'Inter'");
+  }
+});

@@ -11,7 +11,7 @@ import * as customer from '../../src/api/customer';
 import * as owner from '../../src/api/owner';
 import { useBiz } from '../../src/state/biz';
 import type { Product, Store } from '../../src/types';
-import { as, signup, sql, startServer, stopServer } from './client';
+import { ADMIN_CODE, as, signup, sql, startServer, stopServer } from './client';
 
 let o1: string;
 let o2: string;
@@ -305,7 +305,7 @@ describe('the customer store', () => {
   test('orders are checked on the server', async () => {
     act(c1);
     const base = { storeId: farm.id, payMethod: 'cash' as const, name: 'Chris', phone: '0711000111', notes: '' };
-    await expect(customer.placeOrder({ ...base, items: [{ productId: cow.id, qty: 4 }] })).rejects.toThrow(/has only 3 head left/);
+    await expect(customer.placeOrder({ ...base, items: [{ productId: cow.id, qty: 4 }] })).rejects.toThrow(/does not have enough in stock/);
     await expect(customer.placeOrder({ ...base, items: [] })).rejects.toThrow(/cart is empty/);
     await expect(customer.placeOrder({ ...base, name: 'C', items: [{ productId: milk.id, qty: 1 }] })).rejects.toThrow(/Enter your name/);
     expect(await stockOf(milk.id)).toBe(50);
@@ -469,32 +469,32 @@ describe('suggestions and the admin inbox', () => {
 
     act(null, '10.7.7.7');
     await expect(account.adminCall('wrong-code', 'login')).rejects.toThrow('Wrong passcode.');
-    await account.adminCall('ALM$@cell15', 'login');
-    const stats = await account.adminCall<{ owners: number; customers: number; stores: number; feedback: Record<string, number> }>('ALM$@cell15', 'stats');
+    await account.adminCall(ADMIN_CODE, 'login');
+    const stats = await account.adminCall<{ owners: number; customers: number; stores: number; feedback: Record<string, number> }>(ADMIN_CODE, 'stats');
     expect(stats).toMatchObject({ owners: 2, customers: 2, feedback: { new: 2 } });
-    const inbox = await account.adminCall<{ id: string; message: string; contact_email: string | null }[]>('ALM$@cell15', 'list_feedback');
+    const inbox = await account.adminCall<{ id: string; message: string; contact_email: string | null }[]>(ADMIN_CODE, 'list_feedback');
     expect(inbox).toHaveLength(2);
     const withContact = inbox.find((f) => f.message === 'Please add card payments')!;
     expect(withContact.contact_email).toBe('cust1@x.test');
     expect(inbox.find((f) => f.message === 'The wishlist is slow')!.contact_email).toBeFalsy();
 
-    await account.adminCall('ALM$@cell15', 'set_status', { id: withContact.id, status: 'planned' });
+    await account.adminCall(ADMIN_CODE, 'set_status', { id: withContact.id, status: 'planned' });
     act(c1);
     expect((await account.myFeedback())[0].status).toBe('planned');
     act(null, '10.7.7.7');
-    await account.adminCall('ALM$@cell15', 'delete_feedback', { id: withContact.id });
-    expect(await account.adminCall<unknown[]>('ALM$@cell15', 'list_feedback')).toHaveLength(1);
+    await account.adminCall(ADMIN_CODE, 'delete_feedback', { id: withContact.id });
+    expect(await account.adminCall<unknown[]>(ADMIN_CODE, 'list_feedback')).toHaveLength(1);
   });
 
   test('repeated wrong passcodes lock that address out, and the passcode can be changed', async () => {
     act(null, '10.9.9.9');
     for (let i = 0; i < 5; i++) await expect(account.adminCall('guess', 'login')).rejects.toThrow('Wrong passcode.');
-    await expect(account.adminCall('ALM$@cell15', 'login')).rejects.toThrow(/Too many wrong attempts/);
+    await expect(account.adminCall(ADMIN_CODE, 'login')).rejects.toThrow(/Too many wrong attempts/);
 
     act(null, '10.1.1.1');
-    await expect(account.adminCall('ALM$@cell15', 'change_code', { new_code: 'short' })).rejects.toThrow(/8 to 64 characters/);
-    await account.adminCall('ALM$@cell15', 'change_code', { new_code: 'a-better-code-2026' });
-    await expect(account.adminCall('ALM$@cell15', 'login')).rejects.toThrow('Wrong passcode.');
+    await expect(account.adminCall(ADMIN_CODE, 'change_code', { new_code: 'short' })).rejects.toThrow(/8 to 64 characters/);
+    await account.adminCall(ADMIN_CODE, 'change_code', { new_code: 'a-better-code-2026' });
+    await expect(account.adminCall(ADMIN_CODE, 'login')).rejects.toThrow('Wrong passcode.');
     await account.adminCall('a-better-code-2026', 'login');
   });
 });

@@ -4,6 +4,9 @@ export type Currency = 'KES' | 'USD' | 'EUR' | 'GBP' | 'TZS' | 'UGX' | 'NGN';
 export type StoreKind = 'shop' | 'farm' | 'company' | 'supermarket' | 'service' | 'other';
 export type ProductKind = 'good' | 'farm' | 'animal' | 'service';
 export type PayMethod = 'mpesa' | 'cash' | 'bank' | 'card' | 'airtel';
+/** How a business gets orders to people far away. */
+export type DeliveryMode = 'none' | 'free' | 'paid' | 'arrange';
+export type Fulfilment = 'pickup' | 'delivery';
 export type OrderStatus = 'placed' | 'processing' | 'complete' | 'cancelled';
 export type FeedbackType = 'feature' | 'bug' | 'improvement' | 'praise' | 'other';
 export type FeedbackPriority = 'low' | 'medium' | 'high';
@@ -18,6 +21,10 @@ export interface Profile {
   date_format: DateFormat;
   consent_at: string | null;
   consent_contact: boolean;
+  /** the short ID every customer has, such as C-7K2M9Q */
+  customer_code?: string;
+  /** true for people who joined while standing in a shop */
+  walkin?: boolean;
 }
 
 export interface Store {
@@ -39,7 +46,29 @@ export interface Store {
   /** the free verified tick, given by the AXON team */
   verified: boolean;
   verified_at: string | null;
+  /** how orders reach people who are far away, set by the owner */
+  delivery_mode: DeliveryMode;
+  delivery_fee: number;
+  delivery_free_over: number;
+  delivery_note: string;
+  /** the stars customers gave: the average (0 when nobody has rated yet) and how many customers rated */
+  rating_avg: number;
+  rating_count: number;
   created_at: string;
+}
+
+/** One line of the "which shop are you in?" list (shown before anyone has signed in). */
+export interface ShopChoice {
+  id: string;
+  name: string;
+  kind: StoreKind;
+  code: string;
+  location: string;
+  logo_url: string | null;
+  verified: boolean;
+  rating_avg?: number;
+  rating_count?: number;
+  distance_km: number | null;
 }
 
 /** A business found by "near me", with how far it is and which of its items matched the search. */
@@ -173,10 +202,17 @@ export interface Order {
   /** the store approves the payment by hand; AXON never handles the money */
   payment_status: 'awaiting' | 'approved';
   payment_approved_at: string | null;
+  fulfilment: Fulfilment;
+  delivery_address: string;
+  delivery_fee: number;
+  /** the customer's own short ID, so the shop can tell two people with one name apart */
+  customer_code: string;
+  /** true when the customer ordered while standing in the shop */
+  in_shop: boolean;
   created_at: string;
   updated_at: string;
   items?: OrderItem[];
-  store?: Pick<Store, 'name' | 'phone' | 'payment_info' | 'currency' | 'logo_url'> | null;
+  store?: Pick<Store, 'name' | 'phone' | 'payment_info' | 'currency' | 'logo_url' | 'verified'> | null;
 }
 
 export interface Feedback {
@@ -214,4 +250,218 @@ export interface Analytics {
 
 export interface StoreWithCount extends Store {
   products?: { count: number }[];
+}
+
+// ---- chat -------------------------------------------------------------------------------
+
+export type ChatSender = 'customer' | 'owner' | 'system';
+export type ChatKind = 'text' | 'payment' | 'order' | 'system';
+
+export interface ChatSummary {
+  id: string;
+  store_id: string;
+  store_name: string;
+  store_logo_url: string | null;
+  store_verified: boolean;
+  customer_id: string;
+  customer_name: string;
+  customer_code: string | null;
+  last_at: string;
+  last_body: string;
+  last_sender: ChatSender | null;
+  unread: number;
+}
+
+export interface ChatInfo {
+  id: string;
+  /** which side the signed-in person is on */
+  role: 'customer' | 'owner';
+  store_id: string;
+  store_name: string;
+  store_logo_url: string | null;
+  store_verified: boolean;
+  store_payment_info: string;
+  store_phone: string;
+  customer_name: string;
+  customer_code: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender_role: ChatSender;
+  kind: ChatKind;
+  /** null when the message was deleted */
+  body: string | null;
+  deleted: boolean;
+  mine: boolean;
+  order_id: string | null;
+  order_code: string | null;
+  created_at: string;
+}
+
+export interface ChatDetail {
+  conversation: ChatInfo;
+  messages: ChatMessage[];
+  has_more: boolean;
+}
+
+export type ChatReportStatus = 'open' | 'authorized' | 'dismissed' | 'closed';
+
+export interface AdminChatReport {
+  id: string;
+  status: ChatReportStatus;
+  reason: string;
+  reporter_role: 'customer' | 'owner';
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+  conversation_id: string;
+  store_name: string;
+  store_code: string;
+  customer_name: string;
+  customer_code: string | null;
+  message_count: number;
+}
+
+export interface AdminChatRead {
+  report: { id: string; reason: string; reporter_role: string; message_id: string | null; created_at: string };
+  store_name: string;
+  customer_name: string;
+  customer_code: string | null;
+  messages: {
+    id: string;
+    sender_role: ChatSender;
+    kind: ChatKind;
+    body: string;
+    order_code: string | null;
+    created_at: string;
+    deleted_at: string | null;
+  }[];
+}
+
+export interface ChatAuditRow {
+  action: 'report_filed' | 'authorized' | 'dismissed' | 'read' | 'closed';
+  detail: string;
+  at: string;
+}
+
+// ---- account actions (ban, suspend, restrict) and reviews -----------------------------
+
+export type Standing = 'good' | 'restricted' | 'suspended' | 'banned';
+export type SanctionKind = 'restrict' | 'suspend' | 'ban';
+
+export interface AppealInfo {
+  id: string;
+  status: 'open' | 'granted' | 'denied';
+  message: string;
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+}
+
+/** One action against the signed-in person's account, as they see it. */
+export interface MySanction {
+  id: string;
+  kind: SanctionKind;
+  reason: string;
+  created_at: string;
+  /** when it ends by itself (null for a ban, or a restriction with no end date) */
+  ends_at: string | null;
+  /** it was made because a new account used the email or phone number of a banned or suspended one */
+  evasion: boolean;
+  appeal: AppealInfo | null;
+  next_appeal_at: string | null;
+  can_appeal: boolean;
+}
+
+export interface MyStanding {
+  standing: Standing;
+  sanctions: MySanction[];
+}
+
+export interface AdminAccount {
+  id: string;
+  role: Role;
+  full_name: string;
+  email: string;
+  phone: string;
+  customer_code: string | null;
+  walkin: boolean;
+  created_at: string;
+  standing: Standing;
+  stores: string[];
+  actions: number;
+}
+
+export interface AdminSanction {
+  id: string;
+  kind: SanctionKind;
+  reason: string;
+  created_at: string;
+  ends_at: string | null;
+  lifted_at: string | null;
+  lifted_note: string;
+  evade_until: string | null;
+  evasion: boolean;
+  live: boolean;
+  user_id: string | null;
+  full_name: string;
+  role: Role | null;
+  email: string;
+  phone: string;
+  account_deleted: boolean;
+  open_appeals: number;
+}
+
+export interface AdminAppeal {
+  id: string;
+  status: 'open' | 'granted' | 'denied';
+  message: string;
+  created_at: string;
+  decided_at: string | null;
+  decision_note: string;
+  sanction_id: string;
+  kind: SanctionKind;
+  reason: string;
+  sanction_at: string;
+  ends_at: string | null;
+  evasion: boolean;
+  full_name: string;
+  role: Role | null;
+  email: string;
+  phone: string;
+}
+
+export interface ReviewableOrder {
+  order_id: string;
+  order_code: string;
+  store_id: string;
+  store_name: string;
+  store_logo_url: string | null;
+  store_verified: boolean;
+}
+
+export interface MyReview {
+  order_id: string;
+  store_id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
+
+export interface StoreReview {
+  id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  /** first name only */
+  name: string;
+}
+
+export interface StoreReviews {
+  rating_avg: number;
+  rating_count: number;
+  /** how many customers gave 1, 2, 3, 4 and 5 stars */
+  stars: Record<'1' | '2' | '3' | '4' | '5', number>;
+  reviews: StoreReview[];
 }

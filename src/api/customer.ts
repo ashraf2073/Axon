@@ -1,16 +1,30 @@
 import { check } from '../lib/errors';
 import { supabase } from '../lib/supabase';
-import type { NearbyStore, Order, PayMethod, Product, Store, StoreWithCount } from '../types';
+import type { Fulfilment, NearbyStore, Order, PayMethod, Product, ShopChoice, Store, StoreWithCount } from '../types';
 
 export type ProductWithStore = Product & {
-  store: Pick<Store, 'id' | 'name' | 'currency' | 'phone' | 'payment_info' | 'logo_url'> | null;
+  store: Pick<Store, 'id' | 'name' | 'currency' | 'phone' | 'payment_info' | 'logo_url' | 'verified'> | null;
 };
 
-const STORE_FIELDS = 'id,name,currency,phone,payment_info,logo_url';
+const STORE_FIELDS = 'id,name,currency,phone,payment_info,logo_url,verified';
 
 /** Characters that would break a PostgREST filter are removed from what the shopper types. */
 function cleanQuery(q: string): string {
   return q.replace(/[,()%*\\]/g, ' ').trim();
+}
+
+/**
+ * The list on the "which shop are you in?" screen. It works before anyone has signed in, so the
+ * server hands out only the shop's front door: name, place, code, picture and tick.
+ */
+export async function pickShops(q: string, pos?: { lat: number; lng: number } | null): Promise<ShopChoice[]> {
+  const res = await supabase.rpc('axon_shop_picker', {
+    p_query: q.trim().slice(0, 80),
+    p_lat: pos?.lat ?? null,
+    p_lng: pos?.lng ?? null,
+    p_limit: 30,
+  });
+  return (check(res) ?? []) as ShopChoice[];
 }
 
 export async function searchStores(q: string): Promise<StoreWithCount[]> {
@@ -120,6 +134,8 @@ export async function placeOrder(input: {
   name: string;
   phone: string;
   notes: string;
+  fulfilment?: Fulfilment;
+  address?: string;
 }): Promise<Order> {
   const res = await supabase.rpc('axon_place_order', {
     p_store: input.storeId,
@@ -128,6 +144,8 @@ export async function placeOrder(input: {
     p_name: input.name,
     p_phone: input.phone,
     p_notes: input.notes,
+    p_fulfilment: input.fulfilment ?? 'pickup',
+    p_address: input.address ?? '',
   });
   return check(res) as Order;
 }

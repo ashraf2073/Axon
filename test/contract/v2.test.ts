@@ -1,5 +1,5 @@
 /**
- * Version 2 of the database rules (shops near me, the free verified tick, sign in with TriBridge or Google),
+ * Version 2 of the database rules (shops near me, the free verified tick, sign in with TriBridge),
  * run for real against supabase/schema.sql. Run with: npm run test:contract
  */
 jest.mock('../../src/lib/supabase', () => ({ supabase: require('./client').supabaseProxy }));
@@ -9,9 +9,9 @@ import * as account from '../../src/api/account';
 import * as customer from '../../src/api/customer';
 import * as owner from '../../src/api/owner';
 import type { Store } from '../../src/types';
-import { as, signup, sql, startServer, stopServer } from './client';
+import { ADMIN_CODE, as, signup, sql, startServer, stopServer } from './client';
 
-const CODE = 'ALM$@cell15';
+const CODE = ADMIN_CODE;
 const NAIROBI = { lat: -1.2864, lng: 36.8172 };
 
 let o1: string;
@@ -256,8 +256,8 @@ describe('the verified tick', () => {
   });
 });
 
-describe('sign in with TriBridge or Google: choosing a side', () => {
-  const social = async (email: string, provider = 'google') => {
+describe('sign in with TriBridge: choosing a side', () => {
+  const social = async (email: string, provider = 'custom:tribridge') => {
     const id = await signup('customer', email, 'Social Person');
     await sql("update auth.users set raw_app_meta_data = $2::jsonb where id = $1", [id, JSON.stringify({ provider })]);
     return id;

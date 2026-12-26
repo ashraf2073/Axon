@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { getStore, listStoreProducts } from '../../api/customer';
 import { storeKindLabel } from '../../lib/content';
+import { deliverySummary } from '../../lib/delivery';
 import { money } from '../../lib/format';
 import { openLink } from '../../lib/links';
 import { useData } from '../../lib/useData';
@@ -20,6 +21,7 @@ import { Header, Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { VerifiedTick } from '../../ui/Verified';
+import { RatingLine } from '../../ui/Stars';
 
 type Props = NativeStackScreenProps<RootParams, 'Storefront'>;
 
@@ -88,6 +90,15 @@ export function StorefrontScreen({ navigation, route }: Props) {
                     Verified by AXON
                   </Text>
                 ) : null}
+                <Pressable
+                  onPress={() => navigation.navigate('Reviews', { storeId: s.id, storeName: s.name })}
+                  accessibilityRole="button"
+                  accessibilityLabel="See reviews"
+                  hitSlop={6}
+                  style={{ marginVertical: 2 }}
+                >
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} size={15} empty="No reviews yet" />
+                </Pressable>
                 {s.location ? (
                   <Row gap={6}>
                     <Icon name="map-pin" size={13} color={colors.muted} />
@@ -111,6 +122,24 @@ export function StorefrontScreen({ navigation, route }: Props) {
                 {s.description}
               </Text>
             ) : null}
+            <Button
+              title="Message the shop"
+              icon="message-circle"
+              variant="outline"
+              size="sm"
+              onPress={() => navigation.navigate('Chat', { storeId: s.id, title: s.name })}
+              style={{ marginTop: 12 }}
+            />
+            <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
+              <Row gap={6} style={{ marginBottom: 4 }}>
+                <Icon name="truck" size={14} color={colors.muted} />
+                <Text v="label">Delivery</Text>
+              </Row>
+              <Text v="body">
+                {deliverySummary(s, s.currency)}
+                {s.delivery_mode !== 'none' && s.delivery_note ? ` ${s.delivery_note}` : ''}
+              </Text>
+            </View>
             {s.payment_info ? (
               <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
                 <Text v="label" style={{ marginBottom: 4 }}>

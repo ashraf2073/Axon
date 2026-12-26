@@ -1,13 +1,17 @@
 import React from 'react';
-import Svg, { Circle, Path } from 'react-native-svg';
-import { colors } from '../theme';
+import { Image } from 'react-native';
 
-/** The free verified tick that sits next to a business name. */
+// The blue scalloped badge supplied by the Axon team (assets/verified-badge.png).
+const BADGE = require('../../assets/verified-badge.png');
+
+/** The free verified tick that sits next to a business name. Owners and customers both see it. */
 export function VerifiedTick({ size = 16 }: { size?: number }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityLabel="Verified business">
-      <Circle cx="12" cy="12" r="11" fill={colors.blueLight} />
-      <Path d="M7 12.5l3.4 3.4L17 9" stroke="#ffffff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-    </Svg>
+    <Image
+      source={BADGE}
+      style={{ width: size, height: size }}
+      resizeMode="contain"
+      accessibilityLabel="Verified business"
+    />
   );
 }

@@ -1,29 +1,48 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React from 'react';
 import type { RootParams } from '../../nav/types';
+import { useChatBadge } from '../../state/chat';
 import { useOutbox } from '../../state/outbox';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
 import { MenuRow } from '../../ui/Fields';
 import { SectionTitle } from '../../ui/Layout';
 import { Header, Screen } from '../../ui/Screen';
+import { RestrictedNotice } from '../../ui/RestrictedNotice';
 
 type Props = NativeStackScreenProps<RootParams, 'More'>;
 
 export function MoreScreen({ navigation }: Props) {
   const count = useSession((s) => s.stores.length);
   const activeId = useSession((s) => s.activeStoreId);
+  const activeStore = useSession((s) => s.stores.find((x) => x.id === s.activeStoreId));
   const uid = useSession((s) => s.profile?.id);
+  const unread = useChatBadge((s) => s.unread);
   const saved = useOutbox((s) => s.items.filter((i) => i.ownerId === uid).length);
   return (
     <Screen>
       <Header title="More" />
+      <RestrictedNotice />
       <MenuRow
         icon="briefcase"
         label="Your businesses"
         sub={`${count} ${count === 1 ? 'business' : 'businesses'}. Add, edit or switch.`}
         onPress={() => navigation.navigate('Businesses')}
         color={colors.pink}
+      />
+      <MenuRow
+        icon="message-circle"
+        label="Customer chats"
+        sub={unread > 0 ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : 'Orders, payments and questions from customers'}
+        onPress={() => navigation.navigate('Chats')}
+        color={colors.green}
+      />
+      <MenuRow
+        icon="star"
+        label="Customer reviews"
+        sub="The stars and words customers left for your business"
+        onPress={() => activeStore && navigation.navigate('Reviews', { storeId: activeStore.id, storeName: activeStore.name })}
+        color={colors.amber}
       />
       <MenuRow
         icon="check-circle"

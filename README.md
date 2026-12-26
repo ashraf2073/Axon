@@ -16,13 +16,14 @@ Stack: Expo SDK 58 (React Native 0.88, TypeScript) and Supabase (Postgres, Auth,
 ## 1. Set up the backend (about 10 minutes, free tier is enough)
 
 1. Create a project at https://supabase.com. A fresh project is best, because the schema adds its own `axon_` tables.
-2. Nothing in `supabase/schema.sql` needs editing. The admin passcode is already set inside it and is stored in the
-   database only as a hash. Because the file contains it, keep your GitHub repository private, or change the passcode
-   inside the app after the first run (Admin, then Change passcode). A project that still has the old sample passcode
-   is moved to the new one when you run the file again; a passcode you changed in the app is never replaced.
+2. Nothing in `supabase/schema.sql` needs editing, and it holds no passcode. Set the admin passcode once: add the
+   GitHub secret `ADMIN_PASSCODE` (8 to 64 characters), then run Actions, "Set admin passcode". Only a hash reaches the
+   database. Until you do, nobody can open the admin panel. Running the file again never changes the passcode.
    Pasting from a phone: the SQL Editor takes at most 20,000 characters per paste and `schema.sql` is longer. Use the
-   small files in `supabase/parts` instead (`part-1-of-8.sql` to `part-8-of-8.sql`): paste and Run each one, in order,
+   small files in `supabase/parts` instead (`part-1-of-18.sql` to `part-18-of-18.sql`): paste and Run each one, in order,
    in a new query. Together they are exactly `schema.sql`. After changing `schema.sql`, run `node scripts/split-schema.mjs`.
+   If the first 9 parts were already run on your project, run only the files in `supabase/upgrade` (`v3-part-1-of-10.sql`
+   to `v3-part-10-of-10.sql`), in order. Every file is safe to run again.
 3. In Supabase, open SQL Editor, New query, paste the whole file, press Run. It is safe to run again after updates.
 4. Authentication, Providers, Email: "Confirm email" can be on or off. The app works either way. When it is on, a new
    person is asked for a code from the email right after signing up (see step 5).
@@ -116,7 +117,7 @@ page and the APK (the other branch of that repository is an old upload). To put 
 `node scripts/make-site.mjs --apk <file> --out <folder> --owner ashraf2073 --repo axon---edge-of-operations --base https://axon-erp-5va3.onrender.com --apk-url https://ashraf2073.github.io/axon---edge-of-operations/axon.apk`,
 commit the folder as one commit and force-push it to `gh-pages` (`bash scripts/publish-site.sh <folder> <remote url>
 gh-pages` does this). Both hosts rebuild by themselves. Because that public repository still holds an old copy of the app
-with the admin passcode in it, change the passcode in the app (Admin, Change passcode) while the repository stays public.
+with an old admin passcode in it, run Actions, "Set admin passcode" with a new secret so the old one stops working.
 
 **C. On your own computer with Android Studio and JDK 17:**
 
@@ -177,10 +178,9 @@ contract tests run the app's real API code against the real `supabase/schema.sql
 (PGlite), as signed-in people with row-level security on, so a mismatch between the app and the database is caught
 before you build.
 
-## 7. Version 2: shops near me, the verified tick, TriBridge and Google
+## 7. Version 2: shops near me, the verified tick, TriBridge
 
-**Update an existing project:** in the Supabase SQL Editor run `supabase/parts/part-6-of-8.sql`, `part-7-of-8.sql` and
-`part-8-of-8.sql`, in that order (parts 1 to 5 did not change). A new project runs all 8.
+Version 2 is part of the files in step 1 (`supabase/parts` for a new project, `supabase/upgrade` to update one).
 
 * **Shops near me.** Owners pin their business with the phone's location when they create it (nothing typed). A
   customer opens "Near me", allows location once, and sees every matching shop nearest first. The search words match a
@@ -194,13 +194,60 @@ before you build.
   live in the private bucket `axon-verification` and are deleted after a decision. Owners can never set the tick
   themselves: the column cannot be written by the app.
 * **Emails for the tick** (received, approved, declined) are sent by the Edge Function `supabase/functions/axon-verify`
-  through Brevo. Add the repository secrets `BREVO_API_KEY` (Brevo, SMTP and API, API keys; not the SMTP key) and
-  optionally `MAIL_FROM_EMAIL`, then run Actions, "Deploy verify function". If the function is not deployed, requests
-  and decisions still work and the app offers "Send the email again".
+  through your Gmail (smtp.gmail.com, port 465; Supabase functions may not use 25 or 587). Add the repository secrets
+  `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` (and optionally `SMTP_SENDER_NAME`), then run Actions, "Deploy verify
+  function". The same function shows the admin a request's photos. If it is not deployed, requests and decisions still
+  work, the admin sees "The verification helper is not switched on yet", and the app offers "Send the email again".
 * **Sign in with TriBridge** is a custom OpenID Connect provider named `tribridge` pointed at your TriBridge ID
-  project, and **Continue with Google** is Supabase's built-in Google provider (free). Both need the redirect
-  address `axon://auth-callback` added under Authentication, URL Configuration, Redirect URLs. The Google button only
-  appears once Google is switched on. Put your own logo in `assets/tribridge-logo.png` (same name) before the next build.
+  project. It needs the redirect address `axon://auth-callback` added under Authentication, URL Configuration,
+  Redirect URLs. The button shows the real TriBridge logo from `assets/tribridge-logo.png`. There is no Google sign-in.
+
+## 8. Version 3 and 4: in the shop, delivery, chat, notifications
+
+* **In the shop or online.** A customer first says where they are. In the shop they pick the shop, then give only a
+  name, a phone number and a password or PIN. The phone number is the identity (254 form, so 0712 345 678 and
+  +254712345678 are the same person), each customer gets an ID like `C-1A2B3C`, and a wrong password locks that account
+  for a while. A person in a shop always collects (no delivery) and is logged out a few seconds after ordering, on that
+  phone only. Online customers stay logged in. There is no self-service recovery of a walk-in password: ask the shop.
+  This needs the `axon-walkin` function (see "Deploy functions").
+* **Delivery per shop.** Each shop chooses none, free or paid delivery, a fee, a free-over amount and a note.
+* **Chat.** Every order opens a chat between the customer and the business, with the order and how to pay at the top
+  and an "I have paid" button that sends the payment code. Chats are not end-to-end encrypted. An administrator can read
+  a chat only after a report is filed and authorized in Admin, Chat reports; every read is logged and closing the report
+  ends the access. Chats are fetched every few seconds, not pushed live.
+* **Notifications.** New messages and orders send a high-priority phone alert through Firebase. One time: create a
+  Firebase project, add an Android app with the package `com.tribridge.axon`, put the `google-services.json` file in the
+  repository secret `GOOGLE_SERVICES_JSON`, put a service-account key (JSON) in the secret `FIREBASE_SERVICE_ACCOUNT`,
+  run "Deploy functions", then "Build Android APK". Without these secrets the app builds and works, just without alerts.
+  On some phones the battery settings must allow AXON to run in the background.
+* **Deploy functions.** Add the secrets `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`, then run Actions, "Deploy functions".
+  It deploys `axon-verify`, `axon-walkin` and `axon-push` and checks each one answers.
+
+## 9. Version 5: bans, suspensions, restrictions, reviews and star ratings
+
+Run the files in `supabase/upgrade` (or all of `supabase/parts` on a new project). Then, in the app, open Admin and
+unlock it; "Accounts" has the review requests, a search, and the actions in force.
+
+* **Three actions, always with a reason the person reads.**
+  * Restrict: the person can sign in and look around but cannot order, message, rate or change anything. A restricted
+    business stays listed and takes no new orders.
+  * Suspend: closed for the days you choose (1 to 365), then it opens by itself. A suspended business is hidden from
+    customers.
+  * Ban: closed until you lift it. A banned business is hidden from customers.
+  A stronger action replaces a weaker one; an equal or weaker one is refused.
+* **Same email or phone within 30 days.** A suspension or ban remembers the account's email and phone number for 30 days
+  from when it started. A new account made with the same phone number, or the same mailbox (`+tag` and Gmail dots are
+  ignored), in that time is created already banned, so the person can still sign in and ask for a review. A restriction
+  does not do this. The check happens when an account is created. Shop-counter accounts match on the phone number only.
+* **Review requests.** A banned, suspended or restricted person sees the reason and a form to ask for a review. One
+  request can be open per action; after a refusal they can ask again after 7 days, up to 5 times. In Admin, Accounts,
+  press Grant (lifts the action at once) or Deny, with an optional note the person reads. Admin can also lift any action.
+* **Star ratings.** After an order is complete the customer is asked "How was <shop>?" (1 to 5 stars and optional words;
+  Not now skips it for that order). A person in a shop is asked right after ordering. They can rate or change a rating
+  later from Orders. Each customer counts once per business with their newest rating. Everyone sees the stars on shop
+  lists and the shop page, and the reviews screen shows the score, how the stars are spread and the newest reviews with
+  first names only. Owners see the same under More, Customer reviews. There is no admin tool to hide a review yet.
+* **Not built yet.** Emails about a ban, suspension, lifting or a review answer: the person sees it in the app only.
 
 ## Known limits
 
@@ -210,7 +257,8 @@ before you build.
   not be run in the environment where this was written. Do one full pass on your own project after building:
   sign up as an owner, add an item, sign up as a customer, order it, complete it.
 * The Privacy Policy text in the app is a plain-language draft. Please have it reviewed before you publish.
-* The admin passcode is visible to anyone who can read `schema.sql`, so keep the repository private or change it in the app.
+* The admin passcode lives only in the `ADMIN_PASSCODE` secret and, as a hash, in the database. If you change it inside the
+  app, running "Set admin passcode" again puts the secret's one back.
 * Every email (confirm sign-up, password reset, password-change check) depends on Supabase and Gmail
   sending it. They were tested against a pretend email service, not a live Supabase project, and the apply workflow
   was tested against a local stand-in for the Supabase API. After setup, sign up with a real address and send yourself

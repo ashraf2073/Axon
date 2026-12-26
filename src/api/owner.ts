@@ -8,6 +8,7 @@ import { useBiz } from '../state/biz';
 import type {
   Analytics,
   Currency,
+  DeliveryMode,
   Expense,
   Order,
   OrderStatus,
@@ -31,6 +32,11 @@ export interface StoreInput {
   currency: Currency;
   payment_info: string;
   logo_url?: string | null;
+  /** how orders reach people far away */
+  delivery_mode?: DeliveryMode;
+  delivery_fee?: number;
+  delivery_free_over?: number;
+  delivery_note?: string;
   /** where the business is; set from the phone's location */
   lat?: number | null;
   lng?: number | null;

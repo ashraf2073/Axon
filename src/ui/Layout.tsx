@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, radius } from '../theme';
+import { colors, radius, themed } from '../theme';
 import { Text } from './Text';
 
 export function Card({
@@ -103,7 +103,7 @@ export function KeyValue({ k, v, color }: { k: string; v: string; color?: string
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
@@ -119,4 +119,4 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   kv: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 12 },
-});
+}));

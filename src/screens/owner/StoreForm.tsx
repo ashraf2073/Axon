@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, Share, View } from 'react-native';
 import { createStore, deleteStore, updateStore, type StoreInput } from '../../api/owner';
 import { STORE_KINDS } from '../../lib/content';
+import { DELIVERY_MODES } from '../../lib/delivery';
 import { friendly } from '../../lib/errors';
 import { CURRENCIES } from '../../lib/format';
 import { deleteImageByUrl, pickImage, uploadImage } from '../../lib/images';
@@ -11,7 +12,7 @@ import { toast } from '../../lib/toast';
 import type { RootParams } from '../../nav/types';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
-import type { Currency, StoreKind } from '../../types';
+import type { Currency, DeliveryMode, StoreKind } from '../../types';
 import { Button } from '../../ui/Button';
 import { Chip, ChipWrap } from '../../ui/Chips';
 import { MenuRow, Notice } from '../../ui/Fields';
@@ -45,6 +46,10 @@ export function StoreFormScreen({ navigation, route }: Props) {
   const [phone, setPhone] = useState(existing?.phone ?? profile?.phone ?? '');
   const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'KES');
   const [payment, setPayment] = useState(existing?.payment_info ?? '');
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(existing?.delivery_mode ?? 'none');
+  const [deliveryFee, setDeliveryFee] = useState(existing && existing.delivery_fee > 0 ? String(existing.delivery_fee) : '');
+  const [freeOver, setFreeOver] = useState(existing && existing.delivery_free_over > 0 ? String(existing.delivery_free_over) : '');
+  const [deliveryNote, setDeliveryNote] = useState(existing?.delivery_note ?? '');
   const [logoUri, setLogoUri] = useState<string | null>(null);
   const [removeLogo, setRemoveLogo] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -105,9 +110,18 @@ export function StoreFormScreen({ navigation, route }: Props) {
   }
 
   const phoneDigits = phone.replace(/\D/g, '').length;
+  const feeNum = deliveryFee.trim() === '' ? 0 : Number(deliveryFee.replace(/,/g, ''));
+  const freeOverNum = freeOver.trim() === '' ? 0 : Number(freeOver.replace(/,/g, ''));
   const errs = {
     name: name.trim().length < 2 || name.trim().length > 80 ? 'Enter a business name (2 to 80 characters).' : null,
     phone: phone.trim() && phoneDigits < 7 ? 'Enter a valid phone number, or leave it empty.' : null,
+    fee:
+      deliveryMode === 'paid' && !(feeNum > 0)
+        ? 'Enter the delivery fee the customer pays.'
+        : Number.isNaN(feeNum) || feeNum < 0
+          ? 'Enter a valid amount.'
+          : null,
+    freeOver: Number.isNaN(freeOverNum) || freeOverNum < 0 ? 'Enter a valid amount, or leave it empty.' : null,
   };
   const bad = Object.values(errs).some(Boolean);
   const shownLogo = logoUri ?? (removeLogo ? null : (existing?.logo_url ?? null));
@@ -138,6 +152,10 @@ export function StoreFormScreen({ navigation, route }: Props) {
       phone: phone.trim(),
       currency,
       payment_info: payment.trim(),
+      delivery_mode: deliveryMode,
+      delivery_fee: deliveryMode === 'paid' ? feeNum : 0,
+      delivery_free_over: deliveryMode === 'paid' ? freeOverNum : 0,
+      delivery_note: deliveryMode === 'none' ? '' : deliveryNote.trim(),
     };
     if (pos && (pinnedNow || !existing)) {
       input.lat = pos.lat;
@@ -353,6 +371,51 @@ export function StoreFormScreen({ navigation, route }: Props) {
         placeholder="e.g. M-Pesa Till 123456. Cash on pickup."
         hint="Shown to customers at checkout. AXON does not handle the money."
       />
+
+      <Text v="label" style={{ marginBottom: 4 }}>
+        Delivery
+      </Text>
+      <Text v="small" style={{ marginBottom: 8 }}>
+        Customers who shop online see this before they order. Customers standing in your shop always collect.
+      </Text>
+      <ChipWrap>
+        {DELIVERY_MODES.map((m) => (
+          <Chip key={m.key} label={m.label} selected={deliveryMode === m.key} onPress={() => setDeliveryMode(m.key)} />
+        ))}
+      </ChipWrap>
+      <Text v="small" style={{ marginTop: 8, marginBottom: 12 }}>
+        {DELIVERY_MODES.find((m) => m.key === deliveryMode)?.hint}
+      </Text>
+      {deliveryMode === 'paid' ? (
+        <>
+          <Input
+            label={`Delivery fee (${currency})`}
+            icon="truck"
+            value={deliveryFee}
+            onChangeText={setDeliveryFee}
+            keyboardType="decimal-pad"
+            error={touched ? errs.fee : null}
+          />
+          <Input
+            label={`Free delivery for orders of (${currency}), optional`}
+            value={freeOver}
+            onChangeText={setFreeOver}
+            keyboardType="decimal-pad"
+            error={touched ? errs.freeOver : null}
+            hint="Leave empty to always charge the fee."
+          />
+        </>
+      ) : null}
+      {deliveryMode !== 'none' ? (
+        <Input
+          label="Delivery note (optional)"
+          value={deliveryNote}
+          onChangeText={setDeliveryNote}
+          multiline
+          maxLength={300}
+          placeholder="e.g. We deliver within Nairobi. Same day if you order before 2pm."
+        />
+      ) : null}
 
       <Button title={existing ? 'Save changes' : 'Create business'} icon="check" onPress={submit} loading={busy} />
 

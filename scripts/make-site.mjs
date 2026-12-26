@@ -56,13 +56,16 @@ function httpsAddress(value, what) {
   return url;
 }
 
-export function makeSite({ apk, out, owner, repo, base: pageAddress, apkUrl: fileAddress, today = new Date() }) {
+export function makeSite({ apk, out, owner, repo, base: pageAddress, apkUrl: fileAddress, notes = '', today = new Date() }) {
   if (!existsSync(apk)) throw new Error(`APK not found: ${apk}`);
   const site = path.join(root, 'site');
   if (!existsSync(path.join(site, 'index.html'))) throw new Error('The site folder is missing');
 
-  const version = JSON.parse(readFileSync(path.join(root, 'app.json'), 'utf8')).expo?.version;
+  const expo = JSON.parse(readFileSync(path.join(root, 'app.json'), 'utf8')).expo;
+  const version = expo?.version;
   if (!version) throw new Error('app.json has no version');
+  const versionCode = Number(expo?.android?.versionCode);
+  if (!Number.isInteger(versionCode) || versionCode < 1) throw new Error('app.json has no android versionCode');
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -106,16 +109,28 @@ export function makeSite({ apk, out, owner, repo, base: pageAddress, apkUrl: fil
     t = t.replace(/<lastmod>[^<]*<\/lastmod>/, `<lastmod>${day}</lastmod>`);
     writeFileSync(path.join(out, f), t);
   }
-  return { base, apkUrl, version, sha, mb };
+  // The app reads this small file to tell people a newer version is ready. The address inside it is
+  // always a full one, because the app opens it from outside the page.
+  const latest = {
+    versionCode,
+    version,
+    apkUrl: new URL(apkUrl, base).toString(),
+    size: statSync(apk).size,
+    sha256: sha,
+    notes: String(notes || '').slice(0, 400),
+    publishedAt: today.toISOString(),
+  };
+  writeFileSync(path.join(out, 'latest.json'), JSON.stringify(latest, null, 2) + '\n');
+  return { base, apkUrl, version, versionCode, sha, mb };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const a = args();
-    const r = makeSite({ ...a, apkUrl: a['apk-url'] });
+    const r = makeSite({ ...a, apkUrl: a['apk-url'], notes: a.notes });
     console.log(`Page ready for ${r.base}`);
     console.log(`Download buttons open ${r.apkUrl}`);
-    console.log(`APK ${r.mb}, version ${r.version}, SHA-256 ${r.sha}`);
+    console.log(`APK ${r.mb}, version ${r.version} (build ${r.versionCode}), SHA-256 ${r.sha}`);
   } catch (e) {
     console.error(`Could not prepare the download page: ${e.message}`);
     process.exit(1);

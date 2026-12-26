@@ -1,11 +1,11 @@
 import React from 'react';
 import { View } from 'react-native';
 import { colors } from '../theme';
-import { Island } from './Island';
 import { OfflineBar } from './OfflineBar';
 import { Screen } from './Screen';
+import { SideTab } from './SideTab';
 
-/** Every business tab screen sits inside this: the Island on top, content below. */
+/** Every business tab screen sits inside this: the content, with the glass side tab resting on the left edge. */
 export function OwnerFrame({
   children,
   onRefresh,
@@ -19,11 +19,11 @@ export function OwnerFrame({
 }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Screen scroll={scroll} bottom={false} topExtra={56} onRefresh={onRefresh} refreshing={refreshing}>
+      <Screen scroll={scroll} bottom={false} topExtra={8} onRefresh={onRefresh} refreshing={refreshing}>
         {children}
       </Screen>
       <OfflineBar />
-      <Island />
+      <SideTab />
     </View>
   );
 }

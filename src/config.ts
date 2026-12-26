@@ -41,6 +41,15 @@ export const SUPABASE_ANON_KEY: string = cleanSupabaseKey(process.env.EXPO_PUBLI
 export const IS_CONFIGURED =
   SUPABASE_URL !== PLACEHOLDER_URL && SUPABASE_ANON_KEY !== PLACEHOLDER_KEY;
 
+/**
+ * Where the download page publishes latest.json (the newest build number and its APK link). The app
+ * reads it to tell people an update is ready. The first address that answers is used.
+ */
+export const UPDATE_URLS: string[] = [
+  process.env.EXPO_PUBLIC_UPDATE_URL?.trim() || 'https://ashraf2073.github.io/axon-erp/latest.json',
+  'https://axon-erp-5va3.onrender.com/latest.json',
+].filter(Boolean);
+
 /** Storage bucket created by supabase/schema.sql. */
 export const IMAGE_BUCKET = 'axon-images';
 
@@ -49,6 +58,8 @@ export const VERIFY_BUCKET = 'axon-verification';
 
 /** Name of the Supabase Edge Function that sends the verification emails. */
 export const VERIFY_FUNCTION = 'axon-verify';
+export const WALKIN_FUNCTION = 'axon-walkin';
+export const PUSH_FUNCTION = 'axon-push';
 
 /** Days the team has to answer a verification request, and the wait before asking again. */
 export const VERIFY_DAYS = 30;

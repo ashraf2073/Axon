@@ -3,9 +3,12 @@ import React from 'react';
 import { IS_CONFIGURED } from '../config';
 import { AccountErrorScreen, ConsentScreen, ProfileMissingScreen, SetupRequiredScreen } from '../screens/auth/Gates';
 import { ConfirmEmailScreen } from '../screens/auth/ConfirmEmail';
+import { EntryScreen } from '../screens/auth/Entry';
 import { LoginScreen } from '../screens/auth/Login';
 import { ResetScreen } from '../screens/auth/Reset';
+import { ShopPickScreen } from '../screens/auth/ShopPick';
 import { SignupScreen } from '../screens/auth/Signup';
+import { WalkInScreen } from '../screens/auth/WalkIn';
 import { WelcomeScreen } from '../screens/auth/Welcome';
 import { CustomerTabs } from '../screens/customer/CustomerTabs';
 import { CheckoutScreen } from '../screens/customer/Checkout';
@@ -21,14 +24,19 @@ import { ProductFormScreen } from '../screens/owner/ProductForm';
 import { StoreFormScreen } from '../screens/owner/StoreForm';
 import { AboutScreen } from '../screens/shared/About';
 import { AdminGateScreen } from '../screens/shared/AdminGate';
+import { ChatScreen } from '../screens/shared/Chat';
+import { ChatsScreen } from '../screens/shared/Chats';
+import { AccountNoticeGate, AccountNoticeScreen } from '../screens/shared/AccountNotice';
 import { AdminPanelScreen } from '../screens/shared/AdminPanel';
 import { ChangePasswordScreen } from '../screens/shared/ChangePassword';
 import { ContactScreen } from '../screens/shared/Contact';
 import { PrivacyScreen } from '../screens/shared/Privacy';
+import { ReviewsScreen } from '../screens/shared/Reviews';
 import { SettingsScreen } from '../screens/shared/Settings';
 import { SuggestionsScreen } from '../screens/shared/Suggestions';
 import { usePrefs } from '../state/prefs';
 import { useSession } from '../state/session';
+import { isClosed, useStanding } from '../state/standing';
 import { colors } from '../theme';
 import { Splash } from '../ui/Splash';
 import type { RootParams } from './types';
@@ -42,6 +50,7 @@ type Mode =
   | 'auth'
   | 'error'
   | 'missing'
+  | 'closed'
   | 'store'
   | 'owner'
   | 'customer';
@@ -59,6 +68,7 @@ function useMode(): Mode {
   const recovering = useSession((s) => s.recovering);
   const storeCount = useSession((s) => s.stores.length);
   const signingIn = useSession((s) => s.pendingRole !== null);
+  const closed = useStanding((s) => isClosed(s.standing));
 
   if (!IS_CONFIGURED) return 'setup';
   if (!prefsLoaded || !ready) return 'loading';
@@ -71,6 +81,8 @@ function useMode(): Mode {
   if (signingIn && !accountLoaded) return 'auth';
   if (!accountLoaded) return accountError ? 'error' : 'loading';
   if (!profile) return 'missing';
+  // a suspended or banned account sees only its notice, and the request for a review
+  if (closed) return 'closed';
   if (profile.role === 'owner') return storeCount === 0 ? 'store' : 'owner';
   return 'customer';
 }
@@ -93,6 +105,10 @@ function accountScreens() {
       <Stack.Screen name="Settings" component={SettingsScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
       <Stack.Screen name="Suggestions" component={SuggestionsScreen} />
+      <Stack.Screen name="Chats" component={ChatsScreen} />
+      <Stack.Screen name="Chat" component={ChatScreen} />
+      <Stack.Screen name="AccountNotice" component={AccountNoticeScreen} />
+      <Stack.Screen name="Reviews" component={ReviewsScreen} />
       {infoScreens()}
     </>
   );
@@ -106,6 +122,7 @@ export function RootNavigator() {
   if (mode === 'consent') return <ConsentScreen />;
   if (mode === 'error') return <AccountErrorScreen />;
   if (mode === 'missing') return <ProfileMissingScreen />;
+  if (mode === 'closed') return <AccountNoticeGate />;
 
   return (
     <Stack.Navigator
@@ -120,6 +137,9 @@ export function RootNavigator() {
           <Stack.Screen name="Welcome" component={WelcomeScreen} />
           <Stack.Screen name="Login" component={LoginScreen} />
           <Stack.Screen name="Signup" component={SignupScreen} />
+          <Stack.Screen name="Entry" component={EntryScreen} />
+          <Stack.Screen name="ShopPick" component={ShopPickScreen} />
+          <Stack.Screen name="WalkIn" component={WalkInScreen} />
           <Stack.Screen name="ConfirmEmail" component={ConfirmEmailScreen} />
           <Stack.Screen name="Reset" component={ResetScreen} />
           {infoScreens()}
