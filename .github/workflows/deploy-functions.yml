@@ -75,10 +75,10 @@ jobs:
            supabase secrets set "GMAIL_ADDRESS=$GMAIL_ADDRESS" "GMAIL_APP_PASSWORD=$GMAIL_APP_PASSWORD" --project-ref "$PROJECT_REF" --yes
              if [ -n "$SMTP_SENDER_NAME" ]; then
              supabase secrets set "SMTP_SENDER_NAME=$SMTP_SENDER_NAME" --project-ref "$PROJECT_REF" --yes
-       fi
-        if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
-        supabase secrets set "FIREBASE_SERVICE_ACCOUNT=$FIREBASE_SERVICE_ACCOUNT" --project-ref "$PROJECT_REF" --yes
-       fi
+          fi
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+          supabase secrets set "FIREBASE_SERVICE_ACCOUNT=$FIREBASE_SERVICE_ACCOUNT" --project-ref "$PROJECT_REF" --yes
+          fi
       - name: Check each function is alive
         run: |
           set -eu
