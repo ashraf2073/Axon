@@ -1,0 +1,93 @@
+# Unpacks the app's zip into the repository, each file into its own folder, and saves (commits) it.
+# Made for working from a phone: upload the new zip, then Actions > "Unzip the app" > Run workflow.
+#
+# The newest .zip in the repository is the one used. Folders that come in the zip (src, supabase, test,
+# and so on) are replaced whole, so files that were renamed or removed do not stay behind.
+# GitHub does not let a workflow change workflow files, so anything in .github/workflows has to be
+# uploaded by hand. The run page lists which ones are new or different, when there are any.
+name: Unzip the app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Unzip into the folders
+        run: |
+          set -eu
+          zip="$(git -c core.quotepath=off ls-files '*.zip' '*.ZIP' | while IFS= read -r f; do
+            printf '%s %s\n' "$(git log -1 --format=%ct -- "$f")" "$f"
+          done | sort -rn | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$zip" ]; then
+            echo "::error::There is no .zip in this repository. Upload it first."
+            exit 1
+          fi
+          echo "Unzipping: $zip"
+
+          tmp="$RUNNER_TEMP/unzipped"
+          rm -rf "$tmp"
+          mkdir -p "$tmp"
+          unzip -q -o "$zip" -d "$tmp"
+
+          # the app is the folder whose package.json lists expo (the one nearest the top)
+          app="$(find "$tmp" -maxdepth 3 -name package.json -not -path '*/node_modules/*' | while IFS= read -r f; do
+            if grep -q '"expo"' "$f"; then dirname "$f"; fi
+          done | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$app" ]; then
+            echo "::error::$zip does not hold the app."
+            exit 1
+          fi
+
+          # a second copy of the app left in its own folder by an earlier unzip would confuse the build
+          if [ "$app" != "$tmp" ]; then
+            old="$(basename "$app")"
+            if grep -qs '"expo"' "$old/package.json"; then
+              rm -rf "./$old"
+              echo "Removed the old copy in the folder $old/" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+          for dir in "$app"/*/; do
+            [ -d "$dir" ] || continue
+            name="$(basename "$dir")"
+            case "$name" in node_modules | android | ios | dist) continue ;; esac
+            rm -rf "./$name"
+            cp -r "$app/$name" "./$name"
+          done
+          find "$app" -maxdepth 1 -type f -exec cp {} . \;
+
+          byhand=""
+          for f in "$app"/.github/workflows/*.yml; do
+            [ -e "$f" ] || continue
+            name="$(basename "$f")"
+            cmp -s "$f" ".github/workflows/$name" || byhand="$byhand $name"
+          done
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The files were already up to date with $zip." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            git commit -q -m "Unzip $zip"
+            git push -q
+            echo "Unzipped $zip into its folders." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ -n "$byhand" ]; then
+            {
+              echo ""
+              echo "### Upload these by hand into .github/workflows"
+              for name in $byhand; do echo "* $name"; done
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
