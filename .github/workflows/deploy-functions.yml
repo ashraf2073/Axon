@@ -71,7 +71,8 @@ jobs:
           ref=$(node -e "import('./scripts/push-emails.mjs').then(m => console.log(m.projectRef(process.env)))")
           echo "PROJECT_REF=$ref" >> "$GITHUB_ENV"
 
-      - uses: supabase/setup-cli@v1
+      # v3 installs the tool from npm; v1 asked GitHub for the newest release and could hit its rate limit
+      - uses: supabase/setup-cli@v3
         with:
           version: latest
 
