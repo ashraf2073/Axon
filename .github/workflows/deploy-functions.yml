@@ -33,6 +33,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # like the APK build: when the repository holds only the zip, take the functions out of it
+      - name: Find the app
+        run: |
+          set -eu
+          [ -d supabase/functions ] && exit 0
+          zip="$(find . -maxdepth 3 -iname '*.zip' -not -path './.git/*' | head -n 1)"
+          if [ -z "$zip" ]; then
+            echo "No supabase/functions folder and no zip of the app in this repository."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/app"
+          unzip -q -o "$zip" -d "$RUNNER_TEMP/app"
+          dir="$(dirname "$(find "$RUNNER_TEMP/app" -maxdepth 4 -type d -path '*/supabase/functions' -not -path '*/node_modules/*' | head -n 1)")/.."
+          cp -r "$dir/supabase" "$dir/scripts" .
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -72,13 +87,14 @@ jobs:
       - name: Save the settings the functions read
         run: |
           set -eu
-           supabase secrets set "GMAIL_ADDRESS=$GMAIL_ADDRESS" "GMAIL_APP_PASSWORD=$GMAIL_APP_PASSWORD" --project-ref "$PROJECT_REF" --yes
-             if [ -n "$SMTP_SENDER_NAME" ]; then
-             supabase secrets set "SMTP_SENDER_NAME=$SMTP_SENDER_NAME" --project-ref "$PROJECT_REF" --yes
+          supabase secrets set "GMAIL_ADDRESS=$GMAIL_ADDRESS" "GMAIL_APP_PASSWORD=$GMAIL_APP_PASSWORD" --project-ref "$PROJECT_REF" --yes
+          if [ -n "$SMTP_SENDER_NAME" ]; then
+            supabase secrets set "SMTP_SENDER_NAME=$SMTP_SENDER_NAME" --project-ref "$PROJECT_REF" --yes
           fi
           if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
-          supabase secrets set "FIREBASE_SERVICE_ACCOUNT=$FIREBASE_SERVICE_ACCOUNT" --project-ref "$PROJECT_REF" --yes
+            supabase secrets set "FIREBASE_SERVICE_ACCOUNT=$FIREBASE_SERVICE_ACCOUNT" --project-ref "$PROJECT_REF" --yes
           fi
+
       - name: Check each function is alive
         run: |
           set -eu
@@ -93,6 +109,28 @@ jobs:
             fi
             echo "$name is alive"
           done
+
+      # sends one real email to your own address with the same secrets, so a wrong password shows up here
+      - name: Check Gmail accepts the password
+        run: |
+          set -eu
+          pass=$(printf '%s' "$GMAIL_APP_PASSWORD" | tr -d '[:space:]')
+          user=$(printf '%s' "$GMAIL_ADDRESS" | tr -d '[:space:]')
+          printf 'From: AXON <%s>\r\nTo: <%s>\r\nSubject: AXON email test\r\n\r\nEmail sending works.\r\n' "$user" "$user" > /tmp/mail.txt
+          if curl -sS --max-time 40 --url smtps://smtp.gmail.com:465 --user "$user:$pass" \
+              --mail-from "$user" --mail-rcpt "$user" --upload-file /tmp/mail.txt; then
+            echo "Gmail accepted the login. A test email is in your inbox." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            code=$?
+            if [ "$code" = "67" ]; then
+              msg="Gmail refused the login. Make a new App Password (Google account > Security > App passwords), put it in the GMAIL_APP_PASSWORD secret, and run this again."
+            else
+              msg="The test email could not be sent (curl error $code). Read the lines above."
+            fi
+            echo "::error::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Done
         run: |
