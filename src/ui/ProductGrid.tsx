@@ -4,19 +4,19 @@ import { cardWidth } from '../lib/layout';
 import { addToCart } from '../state/cartActions';
 import type { CartStore } from '../state/cart';
 import { useWishlist } from '../state/wishlist';
-import type { Product } from '../types';
+import type { ShopProduct } from '../types';
 import { ShopProductCard } from './Product';
 import { Text } from './Text';
 
 export interface GridItem {
-  product: Product;
+  product: ShopProduct;
   store: CartStore;
   /** show "from <store>" under the card (used when items come from many stores) */
   showStore?: boolean;
 }
 
 /** Marketplace-style grid: picture, price right under it, heart and add-to-cart on every card. */
-export function ProductGrid({ items, onOpen }: { items: GridItem[]; onOpen: (p: Product) => void }) {
+export function ProductGrid({ items, onOpen }: { items: GridItem[]; onOpen: (p: ShopProduct) => void }) {
   const { width } = useWindowDimensions();
   const wished = useWishlist((s) => s.ids);
   const toggle = useWishlist((s) => s.toggle);

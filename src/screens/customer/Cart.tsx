@@ -74,7 +74,7 @@ export function CartScreen() {
                     {money(i.price, cur)} per {i.unit}
                   </Text>
                   <View style={{ height: 8 }} />
-                  <QtyStepper value={i.qty} onChange={(n) => setQty(i.productId, n)} min={0.001} max={i.maxQty} />
+                  <QtyStepper value={i.qty} onChange={(n) => setQty(i.productId, n)} min={0.001} />
                 </View>
                 <View style={{ alignItems: 'flex-end', justifyContent: 'space-between', alignSelf: 'stretch' }}>
                   <Pressable

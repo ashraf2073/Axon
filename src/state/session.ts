@@ -76,7 +76,13 @@ interface SessionState {
   /** Sign in (or sign up) with TriBridge. Returns false when the person closed the page. */
   signInWithProvider: (role: Role, provider: SocialProvider) => Promise<boolean>;
   /** A customer in a shop: a name, a phone number and a password. Opens that shop's page afterwards. */
-  enterShop: (input: { storeId: string; name: string; phone: string; password: string }) => Promise<{ isNew: boolean; name: string; code: string }>;
+  enterShop: (input: {
+    storeId: string;
+    name: string;
+    phone: string;
+    password: string;
+    newPassword?: string;
+  }) => Promise<{ isNew: boolean; name: string; code: string; mustChange?: boolean }>;
   clearEntryStore: () => void;
   /** Confirms a new account with the code from its email, which also logs the person in. */
   confirmSignup: (role: Role, email: string, code: string) => Promise<void>;
@@ -263,10 +269,12 @@ export const useSession = create<SessionState>((set, get) => {
       }
     },
 
-    enterShop: async ({ storeId, name, phone, password }) => {
+    enterShop: async ({ storeId, name, phone, password, newPassword }) => {
       set({ pendingRole: 'customer' });
       try {
-        const out = await enterShopApi({ name, phone, password });
+        const out = await enterShopApi({ name, phone, password, newPassword });
+        // a temporary password: nothing opens until the customer has chosen their own
+        if (out.mustChange) return out;
         void AsyncStorage.setItem(WALKIN_KEY, JSON.stringify({ name: name.trim(), phone: phone.trim() })).catch(() => undefined);
         set({ entryStoreId: storeId });
         await get().loadAccount({ force: true });

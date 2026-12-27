@@ -64,6 +64,7 @@ export function WelcomeScreen({ navigation }: Props) {
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18, marginTop: 8, flexWrap: 'wrap' }}>
         {(
           [
+            ['Security check', 'VerifyReceipt'],
             ['About', 'About'],
             ['Contact', 'Contact'],
             ['Privacy', 'Privacy'],

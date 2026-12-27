@@ -293,3 +293,74 @@ test('a person in the shop rates right after ordering, and the logout countdown 
   await screen.findByText('How will you use AXON?', {}, SLOW);
   expect(backend.session).toBeNull();
 });
+
+// ------------------------------------------------------- hiding a review (admin)
+
+async function unlockAdmin() {
+  await giveConsent();
+  await openApp();
+  await fireEvent.press(await screen.findByText('Admin', {}, SLOW));
+  await type('Admin passcode', 'test-passcode-1234');
+  await fireEvent.press(screen.getByLabelText('Unlock'));
+  await screen.findByText('Customer reviews', {}, SLOW);
+}
+
+test('the admin hides a review, it leaves the score, and shows it again', async () => {
+  const w = seedWorld();
+  await rate(w, w.customer.id, 1, 'Rude and unfair words here');
+  expect(backend.stores[0]).toMatchObject({ rating_avg: 1, rating_count: 1 });
+  await unlockAdmin();
+  await screen.findByText('Rude and unfair words here', {}, SLOW);
+  expect(screen.getByText(/By Brian Buyer, cust@axon.test/)).toBeTruthy();
+
+  await fireEvent.press(screen.getByText('Hide this review'));
+  await screen.findByText('Hide a review of Mama Njeri Farm', {}, SLOW);
+  // the button waits for a reason
+  const sheetButton = () => screen.getAllByText('Hide this review').slice(-1)[0];
+  expect(sheetButton()).toBeDisabled();
+  await type('Reason (kept for the team)', 'Abuse');
+  await type('Reason (kept for the team)', 'Abusive words about the staff');
+  await fireEvent.press(sheetButton());
+
+  await waitFor(() => expect(backend.reviews[0].hidden_at).toBeTruthy(), SLOW);
+  expect(backend.reviews[0].hidden_reason).toBe('Abusive words about the staff');
+  expect(backend.stores[0]).toMatchObject({ rating_avg: 0, rating_count: 0 });
+  await screen.findByText('Hidden because: Abusive words about the staff', {}, SLOW);
+
+  await fireEvent.press(screen.getByText('Show this review again'));
+  await waitFor(() => expect(backend.reviews[0].hidden_at).toBeNull(), SLOW);
+  expect(backend.stores[0]).toMatchObject({ rating_avg: 1, rating_count: 1 });
+  await screen.findByText('Hide this review', {}, SLOW);
+});
+
+test('the admin can search reviews, and sees a message when nothing matches', async () => {
+  const w = seedWorld();
+  await rate(w, w.customer.id, 5, 'Great milk');
+  await unlockAdmin();
+  await screen.findByText('Great milk', {}, SLOW);
+  await type('Find a review', 'zebra');
+  await fireEvent.press(screen.getByText('Find reviews'));
+  await screen.findByText('No reviews match that.', {}, SLOW);
+  await type('Find a review', 'mama');
+  await fireEvent.press(screen.getByText('Find reviews'));
+  await screen.findByText('Great milk', {}, SLOW);
+});
+
+test('a customer whose review was removed sees that, cannot change it, and it is not on the shop page', async () => {
+  const w = seedWorld();
+  const o = await rate(w, w.customer.id, 1, 'Rude and unfair words here');
+  backend.reviews[0].hidden_at = new Date().toISOString();
+  backend.reviews[0].hidden_reason = 'Abusive';
+  backend.stores[0].rating_avg = 0;
+  backend.stores[0].rating_count = 0;
+  await openAs(w.customer.id);
+
+  await fireEvent.press(await screen.findByText('Orders', {}, SLOW));
+  await screen.findByText('Your review was removed by the AXON team, so it no longer counts.', {}, SLOW);
+  expect(screen.queryByText('Rate Mama Njeri Farm')).toBeNull();
+  expect(screen.queryByText('Your rating. Change it')).toBeNull();
+  // and the shop page does not show it
+  as(w.customer.id);
+  expect((await reviewsApi.storeReviews(w.store.id)).reviews).toEqual([]);
+  await expect(reviewsApi.submitReview(o.id, 5, 'Sorry')).rejects.toThrow(/removed this review/);
+});

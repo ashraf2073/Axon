@@ -3,6 +3,8 @@
 //   action "submitted"  the owner (signed in) asks for the "we got your request" email
 //   action "decided"    the admin (passcode) asks for the approved or declined email; the photos are then deleted
 //   action "files"      the admin (passcode) asks for short-lived links to a waiting request's photos
+//   action "moderation" the admin (passcode) asks for the email about an action against an account:
+//                       event "imposed" or "lifted" with the action's id, or "denied" with the review request's id
 //
 // Deploy it with the "Deploy functions" workflow (GitHub > Actions). It needs these GitHub secrets:
 //   GMAIL_ADDRESS       the Gmail address that sends the emails
@@ -16,7 +18,7 @@
 // the owner's login or the admin passcode itself, below. An email that fails to send never undoes a request
 // or a decision; the app shows a "send it again" button.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmail, type MailKind } from './emails.ts';
+import { buildEmail, buildModerationEmail, type MailKind, type ModerationKind } from './emails.ts';
 import { type Conn, sendMail as smtpSend, SmtpError } from './smtp.ts';
 
 const BUCKET = 'axon-verification';
@@ -185,11 +187,14 @@ async function connectTls(hostname: string, port: number): Promise<Conn> {
   };
 }
 
-async function sendMail(to: string, toName: string, kind: MailKind, ctx: Parameters<typeof buildEmail>[1]): Promise<void> {
+/**
+ * The one place an email leaves from. `showReason` is for the admin, who has to be told why Gmail said no;
+ * an owner only needs to know to try again. The full reason is always written to the function's logs.
+ */
+async function deliver(to: string, toName: string, mail: { subject: string; html: string; text: string }, showReason: boolean): Promise<void> {
   if (!GMAIL_ADDRESS || !GMAIL_APP_PASSWORD) {
     throw new Fail(503, 'Email is not switched on yet (GMAIL_ADDRESS or GMAIL_APP_PASSWORD is missing).');
   }
-  const mail = buildEmail(kind, ctx);
   try {
     await smtpSend(
       connectTls,
@@ -198,7 +203,8 @@ async function sendMail(to: string, toName: string, kind: MailKind, ctx: Paramet
     );
   } catch (e) {
     console.error('smtp', e instanceof SmtpError ? `${e.code ?? ''} ${e.message}` : String(e));
-    throw new Fail(502, 'The email could not be sent just now. Please try again in a moment.');
+    const reason = e instanceof SmtpError ? e.message : `Could not connect to the mail server. ${String(e).slice(0, 160)}`;
+    throw new Fail(502, showReason ? `The email was not sent. ${reason}` : 'The email could not be sent just now. Please try again in a moment.');
   }
 }
 
@@ -220,13 +226,153 @@ async function sendOnce(row: Row, kind: MailKind, field: 'emailed_submitted_at' 
     if (!data || data.length === 0) return false; // already sent
   }
   try {
-    await sendMail(to, ctx.ownerName, kind, ctx);
+    await deliver(to, ctx.ownerName, buildEmail(kind, ctx), kind !== 'submitted');
   } catch (e) {
     if (!force) await service.from('axon_verifications').update({ [field]: null }).eq('id', row.id);
     throw e;
   }
   if (force) await service.from('axon_verifications').update({ [field]: stamp }).eq('id', row.id);
   return true;
+}
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+interface SanctionRow {
+  id: string;
+  user_id: string | null;
+  kind: 'restrict' | 'suspend' | 'ban';
+  reason: string;
+  ends_at: string | null;
+  lifted_at: string | null;
+  lifted_note: string;
+  evasion_of: string | null;
+  emailed_at: string | null;
+  emailed_lifted_at: string | null;
+}
+interface AppealRow {
+  id: string;
+  sanction_id: string;
+  status: 'open' | 'granted' | 'denied';
+  decided_at: string | null;
+  decision_note: string;
+  emailed_at: string | null;
+}
+
+async function personFor(userId: string | null): Promise<{ email: string; name: string } | null> {
+  if (!userId) return null;
+  const { data } = await service.from('axon_profiles').select('full_name, email, walkin').eq('id', userId).maybeSingle();
+  // an account made at a shop counter has no real email address
+  if (!data || data.walkin || !data.email) return null;
+  return { email: data.email as string, name: (data.full_name as string) || '' };
+}
+
+/** Claims the "sent" mark so two taps send one email; gives it back when sending fails. */
+async function sendClaimed(table: string, id: string, field: string, send: () => Promise<void>, force: boolean): Promise<boolean> {
+  const stamp = new Date().toISOString();
+  if (!force) {
+    const { data, error } = await service.from(table).update({ [field]: stamp }).eq('id', id).is(field, null).select('id');
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) return false; // already sent
+  }
+  try {
+    await send();
+  } catch (e) {
+    if (!force) await service.from(table).update({ [field]: null }).eq('id', id);
+    throw e;
+  }
+  if (force) await service.from(table).update({ [field]: stamp }).eq('id', id);
+  return true;
+}
+
+/** The email about an action against an account, a lifted action, or a refused review request. */
+async function moderationMail(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const event = body.event;
+  const force = body.force === true;
+  const SANCTION =
+    'id, user_id, kind, reason, ends_at, lifted_at, lifted_note, evasion_of, emailed_at, emailed_lifted_at';
+
+  if (event === 'denied') {
+    if (typeof body.id !== 'string' || !UUID.test(body.id)) throw new Fail(400, 'That request is not valid.');
+    const { data: a } = await service
+      .from('axon_appeals')
+      .select('id, sanction_id, status, decided_at, decision_note, emailed_at')
+      .eq('id', body.id)
+      .maybeSingle();
+    if (!a) throw new Fail(404, 'That review request was not found.');
+    const appeal = a as AppealRow;
+    if (appeal.status !== 'denied') throw new Fail(409, 'Decide the review request first.');
+    const { data: s } = await service.from('axon_sanctions').select(SANCTION).eq('id', appeal.sanction_id).maybeSingle();
+    const sanction = s as SanctionRow | null;
+    const who = await personFor(sanction?.user_id ?? null);
+    if (!sanction || !who) return { ok: true, sent: false, reason: 'no_email' };
+    const again = appeal.decided_at ? new Date(new Date(appeal.decided_at).getTime() + 7 * 86400000).toISOString() : null;
+    const sent = await sendClaimed(
+      'axon_appeals',
+      appeal.id,
+      'emailed_at',
+      () =>
+        sendModeration(who, 'review_denied', {
+          name: who.name,
+          action: sanction.kind,
+          reason: sanction.reason,
+          note: appeal.decision_note,
+          nextAppealAt: again,
+          logoUrl: LOGO_URL,
+        }),
+      force,
+    );
+    return { ok: true, sent };
+  }
+
+  if (event !== 'imposed' && event !== 'lifted') throw new Fail(400, 'Unknown request.');
+  if (typeof body.id !== 'string' || !UUID.test(body.id)) throw new Fail(400, 'That request is not valid.');
+  const { data: s } = await service.from('axon_sanctions').select(SANCTION).eq('id', body.id).maybeSingle();
+  if (!s) throw new Fail(404, 'That action was not found.');
+  const sanction = s as SanctionRow;
+  const who = await personFor(sanction.user_id);
+  // automatic bans (a new account that matched an old one) are not emailed: the address was only just typed in
+  if (!who || sanction.evasion_of) return { ok: true, sent: false, reason: 'no_email' };
+
+  if (event === 'imposed') {
+    if (sanction.lifted_at) return { ok: true, sent: false, reason: 'already_lifted' };
+    const sent = await sendClaimed(
+      'axon_sanctions',
+      sanction.id,
+      'emailed_at',
+      () =>
+        sendModeration(who, sanction.kind, {
+          name: who.name,
+          action: sanction.kind,
+          reason: sanction.reason,
+          endsAt: sanction.ends_at,
+          logoUrl: LOGO_URL,
+        }),
+      force,
+    );
+    return { ok: true, sent };
+  }
+
+  if (!sanction.lifted_at) throw new Fail(409, 'That action is still in force.');
+  // an action that a stronger one took over is not "lifted" from the person's side
+  if (/^Replaced by/i.test(sanction.lifted_note)) return { ok: true, sent: false, reason: 'replaced' };
+  const granted = /^Review granted/i.test(sanction.lifted_note);
+  const note = sanction.lifted_note.replace(/^Review granted:?\s*/i, '').replace(/^Lifted by the AXON team$/i, '');
+  const sent = await sendClaimed(
+    'axon_sanctions',
+    sanction.id,
+    'emailed_lifted_at',
+    () => sendModeration(who, 'lifted', { name: who.name, action: sanction.kind, reason: sanction.reason, note, granted, logoUrl: LOGO_URL }),
+    force,
+  );
+  return { ok: true, sent };
+}
+
+function sendModeration(
+  who: { email: string; name: string },
+  kind: ModerationKind,
+  ctx: Parameters<typeof buildModerationEmail>[1],
+): Promise<void> {
+  return deliver(who.email, who.name, buildModerationEmail(kind, ctx), true);
 }
 
 async function handle(req: Request, body: Record<string, unknown>): Promise<Response> {
@@ -272,6 +418,11 @@ async function handle(req: Request, body: Record<string, unknown>): Promise<Resp
       return out;
     };
     return reply(200, { ok: true, photos: await sign(row.photo_paths), docs: await sign(row.doc_paths) });
+  }
+
+  if (action === 'moderation') {
+    await requireAdmin(req, body.code);
+    return reply(200, await moderationMail(body));
   }
 
   throw new Fail(400, 'Unknown request.');

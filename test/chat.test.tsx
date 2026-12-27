@@ -1,9 +1,10 @@
 jest.mock('../src/config', () => ({ ...jest.requireActual('../src/config'), IS_CONFIGURED: true }));
 
 import { fireEvent } from '@testing-library/react-native';
-import { Alert, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import { autoLogout } from '../src/lib/autoLogout';
 import { disablePush, enablePush, chatFromNotification, configureNotifications, setActiveChat } from '../src/lib/push';
+import { chatTiming } from '../src/state/chat';
 import { useSession } from '../src/state/session';
 import { backend, seedWorld } from './fakeBackend';
 import { act, giveConsent, loginAs, openApp, resetAll, screen, SLOW, waitFor } from './harness';
@@ -13,6 +14,9 @@ import { arrive, phone, tap } from './mockPush';
 beforeEach(resetAll);
 afterEach(() => {
   autoLogout.seconds = 12;
+  chatTiming.chatMs = 4000;
+  chatTiming.listMs = 8000;
+  Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true, writable: true });
   jest.restoreAllMocks();
 });
 
@@ -116,9 +120,9 @@ test('a deleted message is hidden from both people, and the text is kept for a r
   await fireEvent.press(screen.getByLabelText('Send message'));
   const bubble = await screen.findByText('Wrong number, ignore this', {}, SLOW);
 
-  answerAlert('Delete');
+  answerAlert('Unsend');
   await fireEvent(bubble, 'longPress');
-  await screen.findByText('This message was deleted.', {}, SLOW);
+  await screen.findByText('Message unsent.', {}, SLOW);
   expect(screen.queryByText('Wrong number, ignore this')).toBeNull();
   // nothing is erased: the administrators can still see it after a report is authorized
   expect(backend.messages.find((m) => m.kind === 'text')).toMatchObject({ body: 'Wrong number, ignore this' });
@@ -331,6 +335,77 @@ test('the Messages row on the customer profile shows how many replies are waitin
   await fireEvent.press(await screen.findByLabelText('Chat with Mama Njeri Farm', {}, SLOW));
   await screen.findByText('Thank you for your order', {}, SLOW);
   await waitFor(() => expect(backend.conversations[0].customer_read).toBeGreaterThan(0), SLOW);
+});
+
+const ownerWrites = async (w: World, text: string) => {
+  backend.session = { user: { id: w.owner.id, email: w.owner.email } };
+  await chatApi.sendChat(backend.conversations[0].id, text);
+  backend.session = { user: { id: w.customer.id, email: w.customer.email } };
+};
+
+describe('chat refresh', () => {
+  test('a notification for the open chat shows the reply at once, without waiting for the next check', async () => {
+    const w = seedWorld();
+    await orderAlready(w);
+    chatTiming.chatMs = 600000; // only the notification can refresh the chat in this test
+    await openCustomerChat(w);
+
+    await ownerWrites(w, 'On my way with your order');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(screen.queryByText('On my way with your order')).toBeNull();
+
+    await act(async () => arrive({ type: 'chat', conversation_id: backend.conversations[0].id }));
+    await screen.findByText('On my way with your order', {}, { timeout: 2000 });
+  });
+
+  test('a notification for another chat leaves the open chat alone, but the badge still refreshes', async () => {
+    const w = seedWorld();
+    await orderAlready(w);
+    chatTiming.chatMs = 600000;
+    await openCustomerChat(w);
+
+    await ownerWrites(w, 'Hello there from the shop');
+    await act(async () => arrive({ type: 'chat', conversation_id: 'some-other-chat' }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(screen.queryByText('Hello there from the shop')).toBeNull();
+  });
+
+  test('while AXON is in the background the open chat stops checking, and catches up when it comes back', async () => {
+    const w = seedWorld();
+    await orderAlready(w);
+    chatTiming.chatMs = 150;
+    await openCustomerChat(w);
+
+    Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true, writable: true });
+    await ownerWrites(w, 'Are you still there?');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 700));
+    });
+    expect(screen.queryByText('Are you still there?')).toBeNull();
+
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true, writable: true });
+    await screen.findByText('Are you still there?', {}, SLOW);
+  });
+
+  test('the chat list also refreshes the moment a notification arrives', async () => {
+    const w = seedWorld();
+    await orderAlready(w);
+    chatTiming.listMs = 600000;
+    await giveConsent();
+    loginAs(w.customer.id);
+    await openApp();
+    await fireEvent.press(await screen.findByText('Me', {}, SLOW));
+    await fireEvent.press(await screen.findByText('Chats with the businesses you ordered from', {}, SLOW));
+    await screen.findByLabelText(/^Chat with /, {}, SLOW);
+
+    await ownerWrites(w, 'Fresh stock arrived this morning');
+    await act(async () => arrive({ type: 'chat', conversation_id: backend.conversations[0].id }));
+    await screen.findByText(/Fresh stock arrived this morning/, {}, { timeout: 2000 });
+  });
 });
 
 describe('notifications on the phone', () => {

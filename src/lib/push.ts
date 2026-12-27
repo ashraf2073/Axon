@@ -99,8 +99,13 @@ export function listenForTaps(onChat: (c: { conversationId: string; title: strin
   return () => sub.remove();
 }
 
-/** Runs `onMessage` when a notification arrives while the app is open, so the badge can refresh. */
-export function listenForArrivals(onMessage: () => void): () => void {
-  const sub = Notifications.addNotificationReceivedListener(() => onMessage());
+/**
+ * Runs `onMessage` with the notification's data when one arrives while the app is open, so the badge
+ * and the open chat can refresh at once. It also fires for a message the handler chose not to show.
+ */
+export function listenForArrivals(onMessage: (data: Record<string, unknown>) => void): () => void {
+  const sub = Notifications.addNotificationReceivedListener((n) => {
+    onMessage((n?.request?.content?.data as Record<string, unknown> | undefined) ?? {});
+  });
   return () => sub.remove();
 }

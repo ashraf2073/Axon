@@ -1,15 +1,15 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { deleteChatMessage, loadChat, markChatRead, openChat, pushMessage, reportChat, sendChat, listChats } from '../../api/chat';
-import { autoLogout, holdAutoLogout } from '../../lib/autoLogout';
+import { autoLogout, cashWaiting, holdAutoLogout } from '../../lib/autoLogout';
 import { friendly } from '../../lib/errors';
 import { formatDateTime } from '../../lib/format';
 import { enablePush, setActiveChat } from '../../lib/push';
 import { toast } from '../../lib/toast';
 import { useData } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
-import { useChatBadge } from '../../state/chat';
+import { chatTiming, useChatBadge } from '../../state/chat';
 import { useSession } from '../../state/session';
 import { colors, fonts, fs, radius, themed, tint } from '../../theme';
 import type { ChatMessage } from '../../types';
@@ -23,8 +23,6 @@ import { ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 
 type Props = NativeStackScreenProps<RootParams, 'Chat'>;
-
-const POLL_MS = 4000;
 
 const OWNER_QUICK = ['Payment received, thank you.', 'Your order is ready.', 'Your order is on its way.'];
 const CUSTOMER_QUICK = ['Where is my order?', 'Is it still available?'];
@@ -42,6 +40,9 @@ export function ChatScreen({ navigation, route }: Props) {
   const [openError, setOpenError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // messages on their way, or that did not go
+  const [outgoing, setOutgoing] = useState<{ key: number; body: string; failed: boolean }[]>([]);
+  const nextKey = useRef(0);
   const [older, setOlder] = useState<ChatMessage[]>([]);
   const [hasMoreOlder, setHasMoreOlder] = useState<boolean | null>(null);
   const [paySheet, setPaySheet] = useState(false);
@@ -75,16 +76,27 @@ export function ChatScreen({ navigation, route }: Props) {
   const detail = useData(() => loadChat(convId!), [convId], !!convId);
   const reload = detail.reload;
 
-  // new messages from the other side show up on their own
+  // new messages from the other side show up on their own: at once when a notification for this chat
+  // arrives, and otherwise on a short check that pauses while the app is in the background
   useEffect(() => {
     if (!convId) return;
     setActiveChat(convId);
-    const t = setInterval(reload, POLL_MS);
+    const t = setInterval(() => {
+      if (AppState.currentState === 'active') reload();
+    }, chatTiming.chatMs);
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active') reload();
+    });
     return () => {
       clearInterval(t);
+      app.remove();
       setActiveChat(null);
     };
   }, [convId, reload]);
+  const nudge = useChatBadge((s) => s.nudge);
+  useEffect(() => {
+    if (convId && nudge.n > 0 && (nudge.conversationId === null || nudge.conversationId === convId)) reload();
+  }, [nudge, convId, reload]);
 
   // ask once to be told about replies
   useEffect(() => {
@@ -95,7 +107,12 @@ export function ChatScreen({ navigation, route }: Props) {
   const armIdle = useCallback(() => {
     if (!walkin) return;
     if (idle.current) clearTimeout(idle.current);
-    idle.current = setTimeout(() => void signOut('local'), autoLogout.idleChatSeconds * 1000);
+    const expire = () => {
+      // someone who still owes cash at the counter is not logged out
+      if (cashWaiting()) idle.current = setTimeout(expire, autoLogout.idleChatSeconds * 1000);
+      else void signOut('local');
+    };
+    idle.current = setTimeout(expire, autoLogout.idleChatSeconds * 1000);
   }, [walkin, signOut]);
   useEffect(() => {
     if (!walkin) return;
@@ -115,9 +132,9 @@ export function ChatScreen({ navigation, route }: Props) {
   }, [detail.data, older]);
 
   // the other side's newest message counts as read as soon as it is on screen
-  const newest = messages[messages.length - 1];
+  const newest = [...messages].reverse().find((m) => !m.mine);
   useEffect(() => {
-    if (!convId || !newest || newest.mine || newest.sender_role === 'system' && info?.role === 'customer') return;
+    if (!convId || !newest || newest.sender_role === 'system' && info?.role === 'customer') return;
     if (marked.current === newest.id) return;
     marked.current = newest.id;
     void markChatRead(convId)
@@ -142,14 +159,23 @@ export function ChatScreen({ navigation, route }: Props) {
     if (!clean || !convId || sending) return false;
     armIdle();
     setSending(true);
+    const key = ++nextKey.current;
+    // a payment note has its own sheet, which stays open if it does not go
+    const bubble = opts?.kind !== 'payment';
+    if (bubble) {
+      setOutgoing((o) => [...o, { key, body: clean, failed: false }]);
+      setText((t) => (t.trim() === clean ? '' : t));
+      toEnd();
+    }
     try {
       const out = await sendChat(convId, clean, opts);
       void pushMessage(out.id);
-      setText('');
       await detail.reload();
+      setOutgoing((o) => o.filter((x) => x.key !== key));
       toEnd();
       return true;
     } catch (e) {
+      setOutgoing((o) => o.map((x) => (x.key === key ? { ...x, failed: true } : x)));
       toast.error(friendly(e));
       return false;
     } finally {
@@ -183,10 +209,10 @@ export function ChatScreen({ navigation, route }: Props) {
 
   const askDelete = (m: ChatMessage) => {
     if (!m.mine || m.deleted || (m.kind !== 'text' && m.kind !== 'payment')) return;
-    Alert.alert('Delete this message?', 'It disappears for you and for the other person.', [
+    Alert.alert('Unsend this message?', 'It disappears for you and for the other person.', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete',
+        text: 'Unsend',
         style: 'destructive',
         onPress: async () => {
           try {
@@ -254,6 +280,25 @@ export function ChatScreen({ navigation, route }: Props) {
       ) : null}
       {messages.map((m) => (
         <Bubble key={m.id} m={m} onLongPress={() => askDelete(m)} />
+      ))}
+      {outgoing.map((o) => (
+        <View key={o.key} style={{ alignItems: 'flex-end' }}>
+          <Pressable
+            disabled={!o.failed}
+            onPress={() => {
+              setOutgoing((all) => all.filter((x) => x.key !== o.key));
+              void send(o.body);
+            }}
+            onLongPress={() => setOutgoing((all) => all.filter((x) => x.key !== o.key))}
+            accessibilityRole="button"
+            style={[styles.bubble, styles.mine, styles.gone]}
+          >
+            <Text v="body">{o.body}</Text>
+          </Pressable>
+          <Text v="tiny" color={o.failed ? colors.red : colors.muted} style={{ marginTop: 2 }}>
+            {o.failed ? 'Not sent. Tap to try again, hold to remove.' : 'Sending'}
+          </Text>
+        </View>
       ))}
     </ScrollView>
   );
@@ -378,7 +423,7 @@ function Bubble({ m, onLongPress }: { m: ChatMessage; onLongPress: () => void })
         onLongPress={onLongPress}
         delayLongPress={350}
         accessibilityRole="text"
-        accessibilityHint={mine && !m.deleted ? 'Press and hold to delete' : undefined}
+        accessibilityHint={mine && !m.deleted ? 'Press and hold to unsend' : undefined}
         style={[styles.bubble, mine ? styles.mine : styles.theirs, m.deleted ? styles.gone : null]}
       >
         {m.kind === 'payment' && !m.deleted ? (
@@ -390,12 +435,17 @@ function Bubble({ m, onLongPress }: { m: ChatMessage; onLongPress: () => void })
           </View>
         ) : null}
         <Text v="body" color={m.deleted ? colors.muted : colors.text} selectable={!m.deleted} style={m.deleted ? { fontStyle: 'italic' } : null}>
-          {m.deleted ? 'This message was deleted.' : m.body}
+          {m.deleted ? 'Message unsent.' : m.body}
         </Text>
         <Text v="tiny" style={{ marginTop: 3, alignSelf: 'flex-end' }}>
           {formatDateTime(m.created_at)}
         </Text>
       </Pressable>
+      {mine ? (
+        <Text v="tiny" color={!m.deleted && m.status === 'seen' ? colors.blueLight : colors.muted} style={{ marginTop: 2 }}>
+          {m.deleted ? 'Unsent' : m.status === 'seen' ? 'Seen' : m.status === 'delivered' ? 'Delivered' : 'Sent'}
+        </Text>
+      ) : null}
     </View>
   );
 }

@@ -35,7 +35,6 @@ export function ProductDetailScreen({ navigation, route }: Props) {
   const s = p ? stockInfo(p) : null;
   const store = p?.store ?? null;
   const imgSize = Math.min(width - 32, MAX_CONTENT);
-  const max = p?.track_stock ? p.stock : null;
   const cartStore = store ? { id: store.id, name: store.name, currency: store.currency } : null;
   const total = p ? Math.round(p.price * qty * 100) / 100 : 0;
 
@@ -158,7 +157,7 @@ export function ProductDetailScreen({ navigation, route }: Props) {
                 <Text v="label" style={{ marginBottom: 8 }}>
                   How many {p.unit}
                 </Text>
-                <QtyStepper value={qty} onChange={setQty} min={0.001} max={max} />
+                <QtyStepper value={qty} onChange={setQty} min={0.001} />
               </View>
             ) : (
               <Text v="bodyMed" color={colors.red} style={{ marginTop: 18 }}>

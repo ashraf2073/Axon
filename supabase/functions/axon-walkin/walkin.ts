@@ -32,6 +32,22 @@ export interface Entry {
   password: string;
 }
 
+/**
+ * After a shop gave a temporary password, the customer chooses their own. Returns the new password,
+ * null when none was sent yet (the app then asks for one), or the sentence to show them.
+ */
+export function checkNewPassword(
+  body: Record<string, unknown>,
+  current: string,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (body.new_password === undefined || body.new_password === null || body.new_password === '') return { ok: true, value: null };
+  const next = typeof body.new_password === 'string' ? body.new_password : '';
+  if (next.length < 6) return { ok: false, error: 'Your new password needs at least 6 characters.' };
+  if (next.length > 64) return { ok: false, error: 'That password is too long.' };
+  if (next === current) return { ok: false, error: 'Choose a new password that is different from the temporary one.' };
+  return { ok: true, value: next };
+}
+
 /** Checks what the person typed. Returns the cleaned entry, or the sentence to show them. */
 export function checkEntry(body: Record<string, unknown>): { ok: true; entry: Entry } | { ok: false; error: string } {
   const phone = normalizePhone(body.phone);

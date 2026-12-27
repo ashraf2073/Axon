@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type ImageStyle, type StyleProp } from 'react-native';
 import { money, qty as fmtQty } from '../lib/format';
 import { colors, fonts, fs, radius, tint, themed } from '../theme';
-import type { Currency, Product } from '../types';
+import type { Currency, Product, ShopProduct, StockState } from '../types';
 import { Badge } from './Chips';
 import { Icon } from './Icon';
 import { Text } from './Text';
@@ -24,13 +24,22 @@ export function ProductImage({ uri, style }: { uri: string | null | undefined; s
  * number. The shop owner's screens ask for the owner version, which keeps the exact amounts.
  */
 export function stockInfo(
-  p: Pick<Product, 'track_stock' | 'stock' | 'low_alert' | 'unit'>,
+  p: { unit: string } & (
+    | Pick<Product, 'track_stock' | 'stock' | 'low_alert'>
+    | { stock_state: StockState }
+  ),
   audience: 'customer' | 'owner' = 'customer',
 ): {
   label: string;
   color: string;
   out: boolean;
 } {
+  // a customer's item only says available, low or out; the owner's has the numbers
+  if ('stock_state' in p) {
+    if (p.stock_state === 'out') return { label: 'Out of stock', color: colors.red, out: true };
+    if (p.stock_state === 'low') return { label: 'Low stock', color: colors.amber, out: false };
+    return { label: 'Available', color: colors.green, out: false };
+  }
   const owner = audience === 'owner';
   if (!p.track_stock) return { label: 'Available', color: colors.blueLight, out: false };
   if (p.stock <= 0) return { label: owner ? 'Sold out' : 'Out of stock', color: colors.red, out: true };
@@ -108,7 +117,7 @@ export function ShopProductCard({
   onToggleWish,
   onAdd,
 }: {
-  p: Product;
+  p: ShopProduct;
   currency: Currency;
   width: number;
   wished: boolean;

@@ -45,11 +45,25 @@ export function MoreScreen({ navigation }: Props) {
         color={colors.amber}
       />
       <MenuRow
+        icon="users"
+        label="In-shop customers"
+        sub="Help a customer who forgot their password"
+        onPress={() => activeStore && navigation.navigate('WalkInCustomers', { storeId: activeStore.id, storeName: activeStore.name })}
+        color={colors.blueLight}
+      />
+      <MenuRow
         icon="check-circle"
         label="Verified tick"
         sub="Free. Photos and one proof, and the Axon group takes a look."
         onPress={() => activeId && navigation.navigate('Verification', { storeId: activeId })}
         color={colors.blueLight}
+      />
+      <MenuRow
+        icon="maximize"
+        label="Check a receipt"
+        sub="Scan a customer's receipt, and set the gate PIN for security"
+        onPress={() => navigation.navigate('VerifyReceipt')}
+        color={colors.green}
       />
       <MenuRow
         icon="upload-cloud"

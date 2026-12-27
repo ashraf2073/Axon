@@ -175,6 +175,14 @@ export function OrdersScreen() {
               ) : null}
 
               <Button
+                title="Receipt"
+                icon="file-text"
+                size="sm"
+                onPress={() => nav.navigate('Receipt', { orderId: o.id })}
+                style={{ marginTop: 10 }}
+              />
+
+              <Button
                 title="Chat with the store"
                 icon="message-circle"
                 variant="outline"
@@ -184,7 +192,14 @@ export function OrdersScreen() {
               />
 
               {o.status !== 'cancelled' && (o.status === 'complete' || o.in_shop) ? (
-                mine[o.id] ? (
+                mine[o.id]?.hidden ? (
+                  <Row gap={8} style={{ marginTop: 10 }}>
+                    <Icon name="slash" size={14} color={colors.muted} />
+                    <Text v="small" style={{ flex: 1 }}>
+                      Your review was removed by the AXON team, so it no longer counts.
+                    </Text>
+                  </Row>
+                ) : mine[o.id] ? (
                   <Pressable onPress={() => setRating(o)} accessibilityRole="button" accessibilityLabel={`You rated ${o.store?.name ?? 'the store'} ${mine[o.id].rating} stars. Change your rating`} style={{ marginTop: 10 }}>
                     <Row gap={8}>
                       <StarRow value={mine[o.id].rating} size={16} />

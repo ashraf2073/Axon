@@ -54,16 +54,27 @@ export async function enterShop(input: {
   name: string;
   phone: string;
   password: string;
-}): Promise<{ isNew: boolean; name: string; code: string }> {
-  const out = await callFunction<{ token_hash: string; is_new: boolean; name: string; customer_code: string }>(WALKIN_FUNCTION, {
+  /** chosen after the shop gave a temporary password */
+  newPassword?: string;
+}): Promise<{ isNew: boolean; name: string; code: string; mustChange?: boolean }> {
+  const out = await callFunction<{
+    token_hash?: string;
+    is_new?: boolean;
+    name: string;
+    customer_code?: string;
+    must_change?: boolean;
+  }>(WALKIN_FUNCTION, {
     action: 'enter',
     name: input.name,
     phone: input.phone,
     password: input.password,
+    ...(input.newPassword ? { new_password: input.newPassword } : {}),
   });
+  // a temporary password was typed: the customer has to choose their own before anything opens
+  if (out.must_change || !out.token_hash) return { isNew: false, name: out.name, code: '', mustChange: true };
   const { error } = await supabase.auth.verifyOtp({ token_hash: out.token_hash, type: 'magiclink' });
   if (error) throw new AppError(friendly(error));
-  return { isNew: out.is_new, name: out.name, code: out.customer_code };
+  return { isNew: out.is_new === true, name: out.name, code: out.customer_code ?? '' };
 }
 
 // ---- confirm a new account with a code sent by email ----------------------------------------
@@ -201,7 +212,10 @@ export type AdminAction =
   | 'list_appeals'
   | 'sanction'
   | 'lift_sanction'
-  | 'decide_appeal';
+  | 'decide_appeal'
+  | 'list_reviews'
+  | 'hide_review'
+  | 'show_review';
 
 /** Actions that live in axon_admin_verify rather than axon_admin. */
 const VERIFY_ACTIONS: AdminAction[] = ['list_verifications', 'decide_verification'];
@@ -210,6 +224,9 @@ const CHAT_ACTIONS: AdminAction[] = ['list_chat_reports', 'decide_chat_report', 
 
 /** Actions that live in axon_admin_moderate: ban, suspend, restrict, and the review requests. */
 const MODERATE_ACTIONS: AdminAction[] = ['find_accounts', 'list_sanctions', 'list_appeals', 'sanction', 'lift_sanction', 'decide_appeal'];
+
+/** Actions that live in axon_admin_reviews: finding reviews, hiding one, showing it again. */
+const REVIEW_ACTIONS: AdminAction[] = ['list_reviews', 'hide_review', 'show_review'];
 
 const ADMIN_ERRORS: Record<string, string> = {
   bad_code: 'Wrong passcode.',
@@ -237,9 +254,11 @@ export async function adminCall<T = unknown>(
     ? 'axon_admin_chat'
     : MODERATE_ACTIONS.includes(action)
       ? 'axon_admin_moderate'
-      : VERIFY_ACTIONS.includes(action)
-        ? 'axon_admin_verify'
-        : 'axon_admin';
+      : REVIEW_ACTIONS.includes(action)
+        ? 'axon_admin_reviews'
+        : VERIFY_ACTIONS.includes(action)
+          ? 'axon_admin_verify'
+          : 'axon_admin';
   const res = await supabase.rpc(fn, {
     p_code: code,
     p_action: action,

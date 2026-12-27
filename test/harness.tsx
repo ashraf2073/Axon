@@ -16,6 +16,8 @@ import { setThemeMode } from '../src/theme';
 import { backend, resetBackend } from './fakeBackend';
 import { resetNet } from './mockNet';
 import { resetPhone } from './mockPush';
+import { resetFiles } from './mockPhone';
+import { resetReceipts } from './mockReceipts';
 
 /** Waiting for the real 1.6 second splash, then data, needs more than the 1 second default. */
 export const SLOW = { timeout: 8000 };
@@ -24,6 +26,8 @@ export async function resetAll() {
   resetBackend();
   resetNet();
   resetPhone();
+  resetFiles();
+  resetReceipts();
   await AsyncStorage.clear();
   setThemeMode('dark');
   useNet.setState(useNet.getInitialState(), true);

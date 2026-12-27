@@ -18,6 +18,7 @@ import { Input } from '../../ui/Input';
 import { Card, Row, SectionTitle } from '../../ui/Layout';
 import { ThemeToggle } from '../../ui/ThemeToggle';
 import { Header, Screen } from '../../ui/Screen';
+import { DownloadData } from '../../ui/DownloadData';
 import { Sheet } from '../../ui/Sheet';
 import { Text } from '../../ui/Text';
 
@@ -188,6 +189,7 @@ export function SettingsScreen({ navigation }: Props) {
       <MenuRow icon="file-text" label="Privacy Policy" onPress={() => navigation.navigate('Privacy')} color={colors.purple} />
 
       <SectionTitle title="Account" />
+      <DownloadData />
       <MenuRow icon="log-out" label="Sign out" onPress={confirmSignOut} color={colors.off} right={<View />} />
       <MenuRow
         icon="trash-2"

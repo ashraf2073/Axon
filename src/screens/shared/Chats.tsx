@@ -1,12 +1,12 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect } from 'react';
-import { Pressable, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 import { listChats } from '../../api/chat';
 import { friendly } from '../../lib/errors';
 import { timeAgo } from '../../lib/format';
 import { useData, useRefetchOnFocus } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
-import { useChatBadge } from '../../state/chat';
+import { chatTiming, useChatBadge } from '../../state/chat';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
 import { Badge } from '../../ui/Chips';
@@ -31,9 +31,15 @@ export function ChatsScreen({ navigation }: Props) {
 
   // new messages show up without pulling down
   useEffect(() => {
-    const t = setInterval(reload, 8000);
+    const t = setInterval(() => {
+      if (AppState.currentState === 'active') reload();
+    }, chatTiming.listMs);
     return () => clearInterval(t);
   }, [reload]);
+  const nudge = useChatBadge((s) => s.nudge);
+  useEffect(() => {
+    if (nudge.n > 0) reload();
+  }, [nudge, reload]);
   useEffect(() => {
     void refreshBadge();
   }, [data, refreshBadge]);
@@ -78,7 +84,7 @@ export function ChatsScreen({ navigation }: Props) {
                   ) : null}
                   <Text v="small" numberOfLines={1} color={c.unread > 0 ? colors.text : colors.muted}>
                     {c.last_sender === 'owner' && !owner ? '' : c.last_sender === 'customer' && owner ? '' : c.last_sender === 'system' ? '' : 'You: '}
-                    {c.last_body || 'No messages yet'}
+                    {c.last_body === 'Message deleted' ? 'Message unsent' : c.last_body || 'No messages yet'}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 6 }}>

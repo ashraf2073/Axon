@@ -123,6 +123,13 @@ export function StorefrontScreen({ navigation, route }: Props) {
               </Text>
             ) : null}
             <Button
+              title="Scan items in the shop"
+              icon="maximize"
+              size="sm"
+              onPress={() => navigation.navigate('ScanShop', { storeId: s.id, storeName: s.name, currency: s.currency })}
+              style={{ marginTop: 12 }}
+            />
+            <Button
               title="Message the shop"
               icon="message-circle"
               variant="outline"

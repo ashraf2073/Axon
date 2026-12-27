@@ -23,6 +23,7 @@ import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { AdminAccounts } from './AdminAccounts';
 import { AdminChatReports } from './AdminChatReports';
+import { AdminReviews } from './AdminReviews';
 import { AdminVerifications } from './AdminVerifications';
 
 type Props = NativeStackScreenProps<RootParams, 'AdminPanel'>;
@@ -156,7 +157,7 @@ export function AdminPanelScreen({ navigation, route }: Props) {
     <Screen onRefresh={refresh} refreshing={refreshing}>
       <Header
         title="Admin"
-        subtitle="Verification, accounts, chat reports and feedback"
+        subtitle="Verification, accounts, reviews, chat reports and feedback"
         right={
           <Pressable onPress={() => navigation.goBack()} hitSlop={8} accessibilityRole="button">
             <Text v="small" color={colors.blueLight}>
@@ -197,6 +198,8 @@ export function AdminPanelScreen({ navigation, route }: Props) {
             problem={data?.accountsProblem ?? null}
             onChanged={reload}
           />
+
+          <AdminReviews code={code} />
 
           <SectionTitle title="Messages" action="Export" onAction={exportText} />
           <ChipRow>

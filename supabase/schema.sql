@@ -2663,10 +2663,13 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   update public.axon_stores s
      set rating_avg = coalesce((select round(avg(l.rating)::numeric, 2) from (
-                                  select distinct on (r.customer_id) r.rating
+                                  select distinct on (r.customer_id) r.rating, r.hidden_at
                                     from public.axon_reviews r where r.store_id = p_store
-                                   order by r.customer_id, r.updated_at desc) l), 0),
-         rating_count = (select count(distinct r.customer_id) from public.axon_reviews r where r.store_id = p_store)
+                                   order by r.customer_id, r.updated_at desc) l where l.hidden_at is null), 0),
+         rating_count = (select count(*) from (
+                           select distinct on (r.customer_id) r.hidden_at
+                             from public.axon_reviews r where r.store_id = p_store
+                            order by r.customer_id, r.updated_at desc) l where l.hidden_at is null)
    where s.id = p_store;
 end $$;
 
@@ -2702,6 +2705,9 @@ begin
   end if;
   if p_rating is null or p_rating not between 1 and 5 then raise exception 'Choose from 1 to 5 stars.'; end if;
   if char_length(v_comment) > 500 then raise exception 'Keep your comment under 500 characters.'; end if;
+  if exists (select 1 from public.axon_reviews where order_id = o.id and hidden_at is not null) then
+    raise exception 'The AXON team removed this review, so it cannot be changed.';
+  end if;
   insert into public.axon_reviews (store_id, customer_id, order_id, rating, comment)
   values (o.store_id, o.customer_id, o.id, p_rating, v_comment)
   on conflict (order_id) do update
@@ -2748,7 +2754,8 @@ begin
   if auth.uid() is null then return '[]'::jsonb; end if;
   return coalesce((
     select jsonb_agg(jsonb_build_object('order_id', r.order_id, 'store_id', r.store_id, 'rating', r.rating,
-                                        'comment', r.comment, 'created_at', r.created_at) order by r.created_at desc)
+                                        'comment', r.comment, 'created_at', r.created_at,
+                                        'hidden', r.hidden_at is not null) order by r.created_at desc)
       from (select * from public.axon_reviews where customer_id = auth.uid() order by created_at desc limit 200) r
   ), '[]'::jsonb);
 end $$;
@@ -2772,8 +2779,9 @@ begin
   select coalesce(jsonb_object_agg(g.n::text, coalesce(c.k, 0)), '{}'::jsonb) into v_stars
     from generate_series(1, 5) g(n)
     left join (select l.rating, count(*) as k from (
-                 select distinct on (r.customer_id) r.rating from public.axon_reviews r
+                 select distinct on (r.customer_id) r.rating, r.hidden_at from public.axon_reviews r
                   where r.store_id = p_store order by r.customer_id, r.updated_at desc) l
+                where l.hidden_at is null
                 group by l.rating) c on c.rating = g.n;
   select coalesce(jsonb_agg(t.j order by t.at desc), '[]'::jsonb) into v_list
   from (
@@ -2783,7 +2791,7 @@ begin
       from (select distinct on (x.customer_id) x.* from public.axon_reviews x
              where x.store_id = p_store order by x.customer_id, x.updated_at desc) r
       join public.axon_profiles p on p.id = r.customer_id
-     where r.created_at < coalesce(p_before, 'infinity'::timestamptz)
+     where r.hidden_at is null and r.created_at < coalesce(p_before, 'infinity'::timestamptz)
      order by r.created_at desc limit v_limit
   ) t;
   return jsonb_build_object('rating_avg', s.rating_avg, 'rating_count', s.rating_count, 'stars', v_stars, 'reviews', v_list);
@@ -2849,3 +2857,792 @@ begin
 end $$;
 revoke all on function public.axon_shop_picker(text, double precision, double precision, int) from public;
 grant execute on function public.axon_shop_picker(text, double precision, double precision, int) to anon, authenticated;
+
+-- =========================================================================================
+-- Version 6: customers never receive stock numbers or cost prices
+-- Customers used to read the products table directly, so the exact stock, the low-stock threshold
+-- and the cost price of every item were in the reply even though the screens hid them. Now only the
+-- owner reads that table. Customers get items from the functions below, which say "available",
+-- "low" or "out" and never include stock, cost or the threshold.
+-- =========================================================================================
+
+-- One item as a customer sees it. Not callable from the app: only the functions below use it.
+create or replace function public.axon_shop_item(p public.axon_products) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'id', p.id, 'store_id', p.store_id, 'name', p.name, 'category', p.category, 'kind', p.kind,
+    'description', p.description, 'unit', p.unit, 'price', p.price,
+    'stock_state', case when not p.track_stock then 'available'
+                        when p.stock <= 0 then 'out'
+                        when p.low_alert > 0 and p.stock <= p.low_alert then 'low'
+                        else 'available' end,
+    'image_url', p.image_url, 'active', p.active, 'created_at', p.created_at)
+$$;
+revoke all on function public.axon_shop_item(public.axon_products) from public, anon, authenticated;
+
+create or replace function public.axon_shop_store_card(s public.axon_stores) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object('id', s.id, 'name', s.name, 'currency', s.currency, 'phone', s.phone,
+    'payment_info', s.payment_info, 'logo_url', s.logo_url, 'verified', s.verified)
+$$;
+revoke all on function public.axon_shop_store_card(public.axon_stores) from public, anon, authenticated;
+
+-- Only the owner reads the products table now.
+drop policy if exists axon_products_select on public.axon_products;
+create policy axon_products_select on public.axon_products
+  for select to authenticated
+  using (public.axon_is_owner(store_id));
+
+-- The items of one business.
+create or replace function public.axon_shop_products(p_store uuid) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in to continue'; end if;
+  if not (public.axon_store_visible(p_store) or public.axon_is_owner(p_store)) then return '[]'::jsonb; end if;
+  select coalesce(jsonb_agg(public.axon_shop_item(p) order by p.name), '[]'::jsonb) into v_out
+    from public.axon_products p where p.store_id = p_store and p.active;
+  return v_out;
+end $$;
+
+-- Items from every business, newest first, optionally narrowed by what the shopper typed.
+create or replace function public.axon_shop_search(p_query text, p_limit int default 60) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_q text := lower(trim(coalesce(p_query, '')));
+  v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in to continue'; end if;
+  select coalesce(jsonb_agg(r.j order by r.at desc), '[]'::jsonb) into v_out
+  from (
+    select p.created_at as at,
+           public.axon_shop_item(p) || jsonb_build_object('store', public.axon_shop_store_card(s)) as j
+      from public.axon_products p
+      join public.axon_stores s on s.id = p.store_id
+     where p.active and (public.axon_owner_visible(s.owner_id) or s.owner_id = auth.uid())
+       and (v_q = '' or strpos(lower(p.name), v_q) > 0 or strpos(lower(p.category), v_q) > 0
+            or strpos(lower(p.description), v_q) > 0)
+     order by p.created_at desc
+     limit least(greatest(coalesce(p_limit, 60), 1), 100)
+  ) r;
+  return v_out;
+end $$;
+
+-- One item with its business.
+create or replace function public.axon_shop_product(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_p public.axon_products;
+  v_s public.axon_stores;
+begin
+  if auth.uid() is null then raise exception 'Sign in to continue'; end if;
+  select * into v_p from public.axon_products where id = p_id and active;
+  if not found then raise exception 'Item not found'; end if;
+  select * into v_s from public.axon_stores where id = v_p.store_id;
+  if not (public.axon_owner_visible(v_s.owner_id) or v_s.owner_id = auth.uid()) then raise exception 'Item not found'; end if;
+  return public.axon_shop_item(v_p) || jsonb_build_object('store', public.axon_shop_store_card(v_s));
+end $$;
+
+-- The items a customer saved, newest first.
+create or replace function public.axon_shop_wishlist() returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in to continue'; end if;
+  select coalesce(jsonb_agg(r.j order by r.at desc), '[]'::jsonb) into v_out
+  from (
+    select w.created_at as at,
+           public.axon_shop_item(p) || jsonb_build_object('store', public.axon_shop_store_card(s)) as j
+      from public.axon_wishlists w
+      join public.axon_products p on p.id = w.product_id
+      join public.axon_stores s on s.id = p.store_id
+     where w.user_id = auth.uid() and p.active
+       and (public.axon_owner_visible(s.owner_id) or s.owner_id = auth.uid())
+  ) r;
+  return v_out;
+end $$;
+
+-- Businesses by name, place, description or code, with how many items each sells.
+create or replace function public.axon_shop_stores(p_query text) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_q text := lower(trim(coalesce(p_query, '')));
+  v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in to continue'; end if;
+  select coalesce(jsonb_agg(r.j order by r.nm), '[]'::jsonb) into v_out
+  from (
+    select s.name as nm,
+           to_jsonb(s) || jsonb_build_object('products', jsonb_build_array(jsonb_build_object(
+             'count', (select count(*) from public.axon_products p where p.store_id = s.id and p.active)))) as j
+      from public.axon_stores s
+     where (public.axon_owner_visible(s.owner_id) or s.owner_id = auth.uid())
+       and (v_q = '' or strpos(lower(s.name), v_q) > 0 or strpos(lower(s.location), v_q) > 0
+            or strpos(lower(s.description), v_q) > 0 or lower(s.code) = v_q)
+     order by s.name
+     limit 100
+  ) r;
+  return v_out;
+end $$;
+
+revoke all on function public.axon_shop_products(uuid), public.axon_shop_search(text, int),
+  public.axon_shop_product(uuid), public.axon_shop_wishlist(), public.axon_shop_stores(text) from public, anon;
+grant execute on function public.axon_shop_products(uuid), public.axon_shop_search(text, int),
+  public.axon_shop_product(uuid), public.axon_shop_wishlist(), public.axon_shop_stores(text) to authenticated;
+
+-- The near-me search looks at item names, which customers can no longer read from the table, so it
+-- reads them itself. It still shows only businesses that are open to customers, and only active items.
+create or replace function public.axon_nearby_stores(
+  p_lat double precision,
+  p_lng double precision,
+  p_query text default '',
+  p_radius_km double precision default 50,
+  p_limit int default 50
+) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_words text[];
+  v_radius double precision;
+  v_limit int;
+  v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if p_lat is null or p_lng is null or p_lat not between -90 and 90 or p_lng not between -180 and 180 then
+    raise exception 'Your location is not valid';
+  end if;
+  v_radius := least(greatest(coalesce(p_radius_km, 50), 0.1), 20000);
+  v_limit := least(greatest(coalesce(p_limit, 50), 1), 100);
+  v_words := array(
+    select t.w from unnest(regexp_split_to_array(lower(trim(coalesce(p_query, ''))), '\s+')) as t(w)
+     where t.w <> '' limit 6);
+
+  select coalesce(jsonb_agg(r.j order by r.km, r.nm), '[]'::jsonb) into v_out
+  from (
+    select s.name as nm, d.km as km,
+           to_jsonb(s) || jsonb_build_object(
+             'distance_km', round(d.km::numeric, 2),
+             'item_count', (select count(*) from public.axon_products p
+                             where p.store_id = s.id and p.active),
+             'matches', (select coalesce(jsonb_agg(m.name), '[]'::jsonb) from (
+                           select p.name from public.axon_products p
+                            where p.store_id = s.id and p.active and cardinality(v_words) > 0
+                              and exists (select 1 from unnest(v_words) as w(x)
+                                           where strpos(lower(p.name), w.x) > 0
+                                              or strpos(lower(p.category), w.x) > 0)
+                            order by p.name limit 3) m)
+           ) as j
+      from public.axon_stores s
+     cross join lateral (select public.axon_distance_km(p_lat, p_lng, s.lat, s.lng) as km) d
+     where s.lat is not null and s.lng is not null
+       and (public.axon_owner_visible(s.owner_id) or s.owner_id = auth.uid())
+       and d.km <= v_radius
+       and not exists (
+         select 1 from unnest(v_words) as w(x)
+          where not (
+            strpos(lower(s.name), w.x) > 0
+            or strpos(lower(s.location), w.x) > 0
+            or strpos(lower(s.description), w.x) > 0
+            or lower(s.code) = w.x
+            or (s.kind <> 'other' and strpos(w.x, s.kind) > 0)
+            or exists (select 1 from public.axon_products p
+                        where p.store_id = s.id and p.active
+                          and (strpos(lower(p.name), w.x) > 0 or strpos(lower(p.category), w.x) > 0))))
+     order by d.km, s.name
+     limit v_limit
+  ) r;
+  return v_out;
+end $$;
+
+-- =========================================================================================
+-- Version 6: emails about actions against accounts
+-- The axon-verify function sends them (through Gmail) after the admin acts, once each. These columns
+-- remember what was sent so a double tap never sends twice. axon_sanctions.emailed_at is the email
+-- about the action itself.
+-- =========================================================================================
+alter table public.axon_sanctions add column if not exists emailed_lifted_at timestamptz;
+alter table public.axon_appeals add column if not exists emailed_at timestamptz;
+
+-- =========================================================================================
+-- Version 6: the admin can hide a review
+-- A hidden review is out of the score, the star spread and the list, for everyone. Its writer still
+-- sees it in their own orders, marked as removed, and cannot change it. Each customer's newest review
+-- is the one that counts, so hiding it takes that customer out of the score rather than bringing an
+-- older one back. The admin can show it again.
+-- =========================================================================================
+alter table public.axon_reviews add column if not exists hidden_at timestamptz;
+alter table public.axon_reviews add column if not exists hidden_reason text not null default '';
+
+create or replace function public.axon_admin_reviews(p_code text, p_action text, p_args jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_gate jsonb;
+  v_q text := lower(trim(coalesce(p_args ->> 'q', '')));
+  v_reason text := trim(coalesce(p_args ->> 'reason', ''));
+  v_id uuid;
+  v_data jsonb;
+  r public.axon_reviews;
+begin
+  v_gate := public.axon_admin(p_code, 'login', '{}'::jsonb);
+  if not coalesce((v_gate ->> 'ok')::boolean, false) then return v_gate; end if;
+
+  if p_action = 'list_reviews' then
+    select coalesce(jsonb_agg(t.j order by t.at desc), '[]'::jsonb) into v_data
+      from (select x.created_at as at,
+                   jsonb_build_object(
+                     'id', x.id, 'rating', x.rating, 'comment', x.comment, 'created_at', x.created_at,
+                     'store_id', s.id, 'store_name', s.name,
+                     'reviewer', coalesce(p.full_name, ''), 'reviewer_email', coalesce(p.email, ''),
+                     'hidden', x.hidden_at is not null, 'hidden_reason', x.hidden_reason) as j
+              from public.axon_reviews x
+              join public.axon_stores s on s.id = x.store_id
+              left join public.axon_profiles p on p.id = x.customer_id
+             where v_q = ''
+                or strpos(lower(s.name), v_q) > 0 or strpos(lower(x.comment), v_q) > 0
+                or strpos(lower(coalesce(p.full_name, '')), v_q) > 0 or strpos(lower(coalesce(p.email, '')), v_q) > 0
+             order by x.created_at desc limit 40) t;
+    return jsonb_build_object('ok', true, 'data', v_data);
+  end if;
+
+  begin
+    v_id := (p_args ->> 'id')::uuid;
+  exception when others then
+    return jsonb_build_object('ok', false, 'error', 'bad_request');
+  end;
+  select * into r from public.axon_reviews where id = v_id for update;
+  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+
+  if p_action = 'hide_review' then
+    if char_length(v_reason) < 5 or char_length(v_reason) > 500 then
+      return jsonb_build_object('ok', false, 'error', 'reason_needed');
+    end if;
+    if r.hidden_at is not null then return jsonb_build_object('ok', false, 'error', 'already_decided'); end if;
+    update public.axon_reviews set hidden_at = now(), hidden_reason = v_reason, updated_at = r.updated_at where id = r.id;
+  elsif p_action = 'show_review' then
+    if r.hidden_at is null then return jsonb_build_object('ok', false, 'error', 'already_decided'); end if;
+    update public.axon_reviews set hidden_at = null, hidden_reason = '', updated_at = r.updated_at where id = r.id;
+  else
+    return jsonb_build_object('ok', false, 'error', 'unknown_action');
+  end if;
+  perform public.axon_store_rating_refresh(r.store_id);
+  return jsonb_build_object('ok', true, 'data', jsonb_build_object('id', r.id));
+end $$;
+revoke all on function public.axon_admin_reviews(text, text, jsonb) from public;
+grant execute on function public.axon_admin_reviews(text, text, jsonb) to anon, authenticated;
+
+-- =========================================================================================
+-- Version 6: a shop helps a customer who forgot their in-shop password
+-- A person who joined at a shop counter signs in with their phone number and a password. If they
+-- forget it, the shop where they ordered gives them a temporary password, once, in person. They
+-- type it, and the app makes them choose a new password straight away, so the shop never knows the
+-- real one. Limits: only people who joined in a shop (never online accounts), only a shop they ordered
+-- from in the last 90 days, only while the shop's own account is in good standing, three times a day
+-- at most, and the temporary password stops working after 24 hours. Every reset is written to a log.
+-- =========================================================================================
+alter table public.axon_walkins add column if not exists must_change boolean not null default false;
+alter table public.axon_walkins add column if not exists reset_at timestamptz;
+
+create table if not exists public.axon_walkin_resets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users (id) on delete set null,
+  store_id uuid references public.axon_stores (id) on delete set null,
+  owner_id uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists axon_walkin_resets_user_idx on public.axon_walkin_resets (user_id, created_at desc);
+alter table public.axon_walkin_resets enable row level security;
+revoke all on public.axon_walkin_resets from public, anon, authenticated;
+
+-- Same as before, and it tells the helper when the password is a temporary one.
+create or replace function public.axon_walkin_check(p_phone text, p_pin text) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare r public.axon_walkins;
+begin
+  select * into r from public.axon_walkins where phone = p_phone for update;
+  if not found then return jsonb_build_object('status', 'new'); end if;
+  if r.locked_until is not null and r.locked_until > now() then
+    return jsonb_build_object('status', 'locked',
+      'minutes', greatest(1, ceil(extract(epoch from (r.locked_until - now())) / 60)::int));
+  end if;
+  if r.pin_hash = extensions.crypt(coalesce(p_pin, ''), r.pin_hash) then
+    if r.must_change and r.reset_at < now() - interval '24 hours' then
+      return jsonb_build_object('status', 'expired');
+    end if;
+    update public.axon_walkins set failed = 0, locked_until = null, last_seen_at = now() where phone = p_phone;
+    return jsonb_build_object('status', 'ok', 'user_id', r.user_id, 'must_change', r.must_change);
+  end if;
+  update public.axon_walkins
+     set failed = case when r.failed + 1 >= 5 then 0 else r.failed + 1 end,
+         locked_until = case when r.failed + 1 >= 5 then now() + interval '15 minutes' else null end
+   where phone = p_phone;
+  return jsonb_build_object('status', case when r.failed + 1 >= 5 then 'locked' else 'wrong' end,
+                            'left', greatest(0, 4 - r.failed), 'minutes', 15);
+end $$;
+
+-- The customer chooses their own password after a temporary one.
+create or replace function public.axon_walkin_set_pin(p_phone text, p_pin text) returns void
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+begin
+  if char_length(coalesce(p_pin, '')) < 6 then raise exception 'The password needs at least 6 characters'; end if;
+  update public.axon_walkins
+     set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), must_change = false, reset_at = null,
+         failed = 0, locked_until = null
+   where phone = p_phone;
+end $$;
+revoke all on function public.axon_walkin_set_pin(text, text) from public, anon, authenticated;
+grant execute on function public.axon_walkin_set_pin(text, text) to service_role;
+
+-- The people who joined in the shop and ordered from this business in the last 90 days.
+create or replace function public.axon_shop_walkins(p_store uuid) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if not public.axon_is_owner(p_store) then raise exception 'This is not your business.'; end if;
+  select coalesce(jsonb_agg(t.j order by t.at desc), '[]'::jsonb) into v_out
+  from (
+    select o.last_at as at,
+           jsonb_build_object(
+             'id', p.id, 'name', p.full_name, 'phone', p.phone, 'customer_code', p.customer_code,
+             'last_order_at', o.last_at,
+             'waiting', coalesce(w.must_change and w.reset_at > now() - interval '24 hours', false),
+             'last_reset_at', (select max(x.created_at) from public.axon_walkin_resets x where x.user_id = p.id and x.store_id = p_store)) as j
+      from (select customer_id, max(created_at) as last_at from public.axon_orders
+             where store_id = p_store and customer_id is not null and created_at > now() - interval '90 days'
+             group by customer_id) o
+      join public.axon_profiles p on p.id = o.customer_id and p.walkin
+      left join public.axon_walkins w on w.user_id = p.id
+     order by o.last_at desc limit 100
+  ) t;
+  return v_out;
+end $$;
+
+-- Gives the customer a temporary password. The shop reads it to them, in person.
+create or replace function public.axon_walkin_reset(p_store uuid, p_customer uuid) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare
+  p public.axon_profiles;
+  w public.axon_walkins;
+  v_alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  v_pin text := '';
+  v_bytes bytea;
+  i int;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if not public.axon_is_owner(p_store) then raise exception 'This is not your business.'; end if;
+  if public.axon_standing(auth.uid()) <> 'good' then raise exception 'Your account cannot do this right now.'; end if;
+  select * into p from public.axon_profiles where id = p_customer and walkin;
+  if not found then raise exception 'That customer joined online, so they reset their own password by email.'; end if;
+  if not exists (select 1 from public.axon_orders o
+                  where o.store_id = p_store and o.customer_id = p.id and o.created_at > now() - interval '90 days') then
+    raise exception 'This customer has not ordered from your business in the last 90 days.';
+  end if;
+  if (select count(*) from public.axon_walkin_resets where user_id = p.id and created_at > now() - interval '1 day') >= 3 then
+    raise exception 'This password was already reset 3 times today. Try again tomorrow.';
+  end if;
+  select * into w from public.axon_walkins where user_id = p.id for update;
+  if not found then raise exception 'This customer has no in-shop password to reset.'; end if;
+
+  v_bytes := extensions.gen_random_bytes(8);
+  for i in 0..7 loop
+    v_pin := v_pin || substr(v_alphabet, 1 + (get_byte(v_bytes, i) % char_length(v_alphabet)), 1);
+  end loop;
+  update public.axon_walkins
+     set pin_hash = extensions.crypt(v_pin, extensions.gen_salt('bf', 10)), must_change = true, reset_at = now(),
+         failed = 0, locked_until = null
+   where user_id = p.id;
+  insert into public.axon_walkin_resets (user_id, store_id, owner_id) values (p.id, p_store, auth.uid());
+  return jsonb_build_object('pin', v_pin, 'name', p.full_name, 'customer_code', p.customer_code,
+                            'expires_at', now() + interval '24 hours');
+end $$;
+
+revoke all on function public.axon_shop_walkins(uuid), public.axon_walkin_reset(uuid, uuid) from public, anon;
+grant execute on function public.axon_shop_walkins(uuid), public.axon_walkin_reset(uuid, uuid) to authenticated;
+
+-- =====================================================================
+-- Version 7: receipts with a unique ID, barcodes on items, message
+-- status (sent, delivered, seen) and "download my data".
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- Receipts. Every order gets one the moment it is placed. The code on it
+-- is long and random, so a receipt cannot be guessed or made up. What a
+-- scan shows (paid or not) is always read live from the order.
+-- ---------------------------------------------------------------------
+create table if not exists public.axon_receipts (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique check (code ~ '^[A-Z0-9]{12}$'),
+  store_id uuid not null references public.axon_stores (id) on delete cascade,
+  order_id uuid unique references public.axon_orders (id) on delete cascade,
+  sale_id uuid unique references public.axon_sales (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  passed_at timestamptz,
+  check (num_nonnulls(order_id, sale_id) = 1)
+);
+alter table public.axon_receipts enable row level security;
+revoke all on public.axon_receipts from public, anon, authenticated;
+
+create or replace function public.axon_receipt_code() returns text
+language plpgsql volatile set search_path = public, extensions, pg_temp as $$
+declare
+  alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  v_bytes bytea := extensions.gen_random_bytes(12);
+  v text := '';
+  i int;
+begin
+  for i in 0..11 loop
+    v := v || substr(alphabet, 1 + (get_byte(v_bytes, i) % 32), 1);
+  end loop;
+  return v;
+end $$;
+
+create or replace function public.axon_receipt_for_order() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into public.axon_receipts (code, store_id, order_id)
+  values (public.axon_receipt_code(), new.store_id, new.id)
+  on conflict (order_id) do nothing;
+  return new;
+end $$;
+drop trigger if exists axon_orders_receipt on public.axon_orders;
+create trigger axon_orders_receipt after insert on public.axon_orders
+  for each row execute function public.axon_receipt_for_order();
+
+insert into public.axon_receipts (code, store_id, order_id, created_at)
+select public.axon_receipt_code(), o.store_id, o.id, o.created_at from public.axon_orders o
+ where not exists (select 1 from public.axon_receipts r where r.order_id = o.id);
+
+-- What is printed on a receipt. Not callable from the app.
+create or replace function public.axon_receipt_json(r public.axon_receipts) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  s public.axon_stores;
+  o public.axon_orders;
+  x public.axon_sales;
+  v jsonb;
+begin
+  select * into s from public.axon_stores where id = r.store_id;
+  v := jsonb_build_object('code', r.code, 'issued_at', r.created_at, 'passed_at', r.passed_at,
+    'store_id', s.id, 'store_name', s.name, 'store_phone', s.phone, 'store_location', s.location);
+  if r.order_id is not null then
+    select * into o from public.axon_orders where id = r.order_id;
+    return v || jsonb_build_object(
+      'order_id', o.id, 'reference', o.code, 'customer_name', o.customer_name, 'customer_code', o.customer_code,
+      'pay_method', o.pay_method, 'currency', o.currency, 'total', o.total, 'delivery_fee', o.delivery_fee,
+      'status', case when o.status = 'cancelled' then 'cancelled' when o.payment_status = 'approved' then 'paid' else 'pending' end,
+      'paid_at', o.payment_approved_at,
+      'items', coalesce((select jsonb_agg(jsonb_build_object('name', i.name, 'unit', i.unit, 'qty', i.qty, 'price', i.price) order by i.name)
+                           from public.axon_order_items i where i.order_id = o.id), '[]'::jsonb));
+  end if;
+  select * into x from public.axon_sales where id = r.sale_id;
+  return v || jsonb_build_object(
+    'order_id', null, 'reference', x.txn_id, 'customer_name', x.customer, 'customer_code', '',
+    'pay_method', null, 'currency', s.currency, 'total', x.total, 'delivery_fee', 0, 'status', 'paid', 'paid_at', x.sold_at,
+    'items', jsonb_build_array(jsonb_build_object('name', x.product_name, 'unit', x.unit, 'qty', x.qty, 'price', x.unit_price)));
+end $$;
+revoke all on function public.axon_receipt_json(public.axon_receipts), public.axon_receipt_code(),
+  public.axon_receipt_for_order() from public, anon, authenticated;
+
+-- The receipt of an order (the buyer or the shop) or of a counter sale (the shop).
+create or replace function public.axon_receipt_get(p_order uuid default null, p_sale uuid default null) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  r public.axon_receipts;
+  o public.axon_orders;
+  x public.axon_sales;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if p_order is not null then
+    select * into o from public.axon_orders where id = p_order;
+    if not found or not (coalesce(o.customer_id = auth.uid(), false) or public.axon_is_owner(o.store_id)) then
+      raise exception 'Receipt not found';
+    end if;
+    select * into r from public.axon_receipts where order_id = o.id;
+  else
+    select * into x from public.axon_sales where id = p_sale;
+    if not found or not public.axon_is_owner(x.store_id) then raise exception 'Receipt not found'; end if;
+    -- a sale made from an order shares that order's receipt
+    if x.order_id is not null then
+      select * into r from public.axon_receipts where order_id = x.order_id;
+    else
+      insert into public.axon_receipts (code, store_id, sale_id)
+      values (public.axon_receipt_code(), x.store_id, x.id)
+      on conflict (sale_id) do nothing;
+      select * into r from public.axon_receipts where sale_id = x.id;
+    end if;
+  end if;
+  if r.id is null then raise exception 'Receipt not found'; end if;
+  return public.axon_receipt_json(r);
+end $$;
+
+-- Anyone holding a receipt code can check it: this is what security at the door does.
+create or replace function public.axon_receipt_verify(p_code text) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  r public.axon_receipts;
+  v jsonb;
+  v_owner boolean;
+begin
+  select * into r from public.axon_receipts where code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  if not found then return jsonb_build_object('found', false); end if;
+  v_owner := auth.uid() is not null and public.axon_is_owner(r.store_id);
+  v := public.axon_receipt_json(r);
+  if not v_owner then
+    v := v || jsonb_build_object('customer_name', split_part(v ->> 'customer_name', ' ', 1), 'customer_code', '', 'order_id', null);
+  end if;
+  return jsonb_build_object('found', true, 'can_pass', v_owner and public.axon_standing(auth.uid()) = 'good', 'receipt', v);
+end $$;
+
+-- The shop may give its security a gate PIN, so they can mark a receipt as used without the owner's login.
+create table if not exists public.axon_gate_pins (
+  store_id uuid primary key references public.axon_stores (id) on delete cascade,
+  pin_hash text not null,
+  failed int not null default 0,
+  locked_until timestamptz
+);
+alter table public.axon_gate_pins enable row level security;
+revoke all on public.axon_gate_pins from public, anon, authenticated;
+
+create or replace function public.axon_gate_set_pin(p_store uuid, p_pin text) returns void
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+begin
+  if auth.uid() is null or not public.axon_is_owner(p_store) then raise exception 'This is not your business.'; end if;
+  if public.axon_standing(auth.uid()) <> 'good' then raise exception 'Your account cannot do this right now.'; end if;
+  if coalesce(p_pin, '') = '' then
+    delete from public.axon_gate_pins where store_id = p_store;
+    return;
+  end if;
+  if p_pin !~ '^[0-9]{4,8}$' then raise exception 'Use 4 to 8 digits for the gate PIN'; end if;
+  insert into public.axon_gate_pins (store_id, pin_hash) values (p_store, extensions.crypt(p_pin, extensions.gen_salt('bf', 8)))
+  on conflict (store_id) do update set pin_hash = excluded.pin_hash, failed = 0, locked_until = null;
+end $$;
+
+create or replace function public.axon_gate_has_pin(p_store uuid) returns boolean
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null or not public.axon_is_owner(p_store) then raise exception 'This is not your business.'; end if;
+  return exists (select 1 from public.axon_gate_pins where store_id = p_store);
+end $$;
+
+-- Marks a paid receipt as used at the exit, so the same one cannot walk goods out twice.
+-- Wrong PINs are answered, not raised, so that the count of wrong tries is kept.
+create or replace function public.axon_receipt_pass(p_code text, p_pin text default null) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare
+  r public.axon_receipts;
+  g public.axon_gate_pins;
+  v_status text;
+begin
+  select * into r from public.axon_receipts
+   where code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) for update;
+  if not found then return jsonb_build_object('status', 'not_found'); end if;
+  if not (auth.uid() is not null and public.axon_is_owner(r.store_id) and public.axon_standing(auth.uid()) = 'good') then
+    select * into g from public.axon_gate_pins where store_id = r.store_id for update;
+    if not found then return jsonb_build_object('status', 'no_pin'); end if;
+    if g.locked_until is not null and g.locked_until > now() then return jsonb_build_object('status', 'locked'); end if;
+    if g.pin_hash <> extensions.crypt(coalesce(p_pin, ''), g.pin_hash) then
+      update public.axon_gate_pins
+         set failed = case when failed >= 4 then 0 else failed + 1 end,
+             locked_until = case when failed >= 4 then now() + interval '15 minutes' end
+       where store_id = r.store_id;
+      return jsonb_build_object('status', 'bad_pin');
+    end if;
+    update public.axon_gate_pins set failed = 0, locked_until = null where store_id = r.store_id;
+  end if;
+  v_status := public.axon_receipt_json(r) ->> 'status';
+  if v_status = 'cancelled' then return jsonb_build_object('status', 'cancelled'); end if;
+  if v_status <> 'paid' then return jsonb_build_object('status', 'unpaid'); end if;
+  if r.passed_at is not null then return jsonb_build_object('status', 'already', 'passed_at', r.passed_at); end if;
+  update public.axon_receipts set passed_at = now() where id = r.id returning * into r;
+  return jsonb_build_object('status', 'passed', 'passed_at', r.passed_at);
+end $$;
+
+revoke all on function public.axon_receipt_get(uuid, uuid), public.axon_gate_set_pin(uuid, text),
+  public.axon_gate_has_pin(uuid) from public, anon;
+grant execute on function public.axon_receipt_get(uuid, uuid), public.axon_gate_set_pin(uuid, text),
+  public.axon_gate_has_pin(uuid) to authenticated;
+grant execute on function public.axon_receipt_verify(text), public.axon_receipt_pass(text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Barcodes on items, and adding scanned stock.
+-- ---------------------------------------------------------------------
+alter table public.axon_products add column if not exists barcode text;
+alter table public.axon_products drop constraint if exists axon_products_barcode_check;
+alter table public.axon_products add constraint axon_products_barcode_check
+  check (barcode is null or barcode ~ '^[A-Za-z0-9._-]{3,64}$');
+create unique index if not exists axon_products_barcode_key
+  on public.axon_products (store_id, barcode) where barcode is not null;
+
+-- A customer scanning an item in a shop gets the same view of it as anywhere else (no stock number).
+create or replace function public.axon_shop_barcode(p_store uuid, p_code text) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare p public.axon_products;
+begin
+  if auth.uid() is null then raise exception 'Sign in to continue'; end if;
+  if not (public.axon_store_visible(p_store) or public.axon_is_owner(p_store)) then return null; end if;
+  select * into p from public.axon_products where store_id = p_store and barcode = trim(p_code) and active;
+  if not found then return null; end if;
+  return public.axon_shop_item(p);
+end $$;
+
+-- Adds what was scanned to the stock, all or nothing.
+create or replace function public.axon_add_stock(p_store uuid, p_items jsonb) returns int
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_item jsonb;
+  v_qty numeric;
+  v_n int := 0;
+begin
+  if auth.uid() is null or not public.axon_is_owner(p_store) then raise exception 'You do not own this business'; end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 200 then
+    raise exception 'Scan at least one item';
+  end if;
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    v_qty := (v_item ->> 'qty')::numeric;
+    if v_qty is null or v_qty <= 0 then raise exception 'Quantity must be more than zero'; end if;
+    update public.axon_products set stock = stock + v_qty
+     where id = (v_item ->> 'product_id')::uuid and store_id = p_store and track_stock;
+    if not found then raise exception 'One item is missing or does not keep count of stock'; end if;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end $$;
+
+revoke all on function public.axon_shop_barcode(uuid, text), public.axon_add_stock(uuid, jsonb) from public, anon;
+grant execute on function public.axon_shop_barcode(uuid, text), public.axon_add_stock(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Message status. "Delivered" means the other person's app has fetched it.
+-- ---------------------------------------------------------------------
+alter table public.axon_conversations add column if not exists customer_delivered_at timestamptz;
+alter table public.axon_conversations add column if not exists store_delivered_at timestamptz;
+
+create or replace function public.axon_chat_unread() returns int
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare v_n int;
+begin
+  if auth.uid() is null then return 0; end if;
+  update public.axon_conversations c set customer_delivered_at = clock_timestamp()
+   where c.customer_id = auth.uid() and c.last_message_at > coalesce(c.customer_delivered_at, '-infinity');
+  update public.axon_conversations c set store_delivered_at = clock_timestamp()
+    from public.axon_stores s
+   where s.id = c.store_id and s.owner_id = auth.uid()
+     and c.last_message_at > coalesce(c.store_delivered_at, '-infinity');
+  select count(*)::int into v_n
+    from public.axon_conversations c
+    join public.axon_stores s on s.id = c.store_id
+    join public.axon_messages u on u.conversation_id = c.id
+   where u.deleted_at is null
+     and ((c.customer_id = auth.uid() and u.sender_role = 'owner' and u.created_at > c.customer_read_at)
+       or (s.owner_id = auth.uid() and u.sender_role in ('customer', 'system') and u.created_at > c.store_read_at));
+  return v_n;
+end $$;
+
+create or replace function public.axon_chat_messages(p_conversation uuid, p_before timestamptz default null, p_limit int default 100)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  v_party text := public.axon_chat_party(p_conversation);
+  v_limit int := least(greatest(coalesce(p_limit, 100), 1), 200);
+  v_conv jsonb;
+  v_msgs jsonb;
+  v_min timestamptz;
+  v_read timestamptz;
+  v_delivered timestamptz;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if v_party is null then raise exception 'You are not part of this chat'; end if;
+  update public.axon_conversations set
+         customer_delivered_at = case when v_party = 'customer' then clock_timestamp() else customer_delivered_at end,
+         store_delivered_at = case when v_party = 'owner' then clock_timestamp() else store_delivered_at end
+   where id = p_conversation;
+  -- how far the other side has got
+  select case when v_party = 'customer' then store_read_at else customer_read_at end,
+         case when v_party = 'customer' then store_delivered_at else customer_delivered_at end
+    into v_read, v_delivered from public.axon_conversations where id = p_conversation;
+  select jsonb_build_object(
+           'id', c.id, 'role', v_party, 'store_id', s.id, 'store_name', s.name, 'store_logo_url', s.logo_url,
+           'store_verified', s.verified, 'store_payment_info', s.payment_info, 'store_phone', s.phone,
+           'customer_name', p.full_name, 'customer_code', p.customer_code)
+    into v_conv
+    from public.axon_conversations c
+    join public.axon_stores s on s.id = c.store_id
+    join public.axon_profiles p on p.id = c.customer_id
+   where c.id = p_conversation;
+  select coalesce(jsonb_agg(t.j order by t.at), '[]'::jsonb), min(t.at) into v_msgs, v_min
+  from (
+    select m.created_at as at,
+           jsonb_build_object(
+             'id', m.id, 'sender_role', m.sender_role, 'kind', m.kind,
+             'body', case when m.deleted_at is null then m.body end,
+             'deleted', m.deleted_at is not null, 'mine', coalesce(m.sender_id = auth.uid(), false),
+             'order_id', m.order_id, 'order_code', o.code, 'created_at', m.created_at,
+             'status', case when coalesce(m.sender_id = auth.uid(), false) then
+                         case when v_read >= m.created_at then 'seen'
+                              when v_delivered >= m.created_at then 'delivered'
+                              else 'sent' end
+                       end) as j
+      from public.axon_messages m
+      left join public.axon_orders o on o.id = m.order_id
+     where m.conversation_id = p_conversation and m.created_at < coalesce(p_before, 'infinity'::timestamptz)
+     order by m.created_at desc
+     limit v_limit
+  ) t;
+  return jsonb_build_object(
+    'conversation', v_conv, 'messages', v_msgs,
+    'has_more', v_min is not null and exists (
+      select 1 from public.axon_messages m where m.conversation_id = p_conversation and m.created_at < v_min));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Download my data. It works for a banned or suspended account too: this
+-- only reads, and only what belongs to the person asking.
+-- ---------------------------------------------------------------------
+create or replace function public.axon_my_export() returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  me uuid := auth.uid();
+  v_private text[] := '{}';
+begin
+  if me is null then raise exception 'Sign in first'; end if;
+  -- a closed business keeps its records, but not the way to reach its customers
+  if public.axon_standing(me) in ('suspended', 'banned') then
+    v_private := array['customer_phone', 'delivery_address', 'notes'];
+  end if;
+  return jsonb_build_object(
+    'exported_at', now(),
+    'profile', (select to_jsonb(p) from public.axon_profiles p where p.id = me),
+    'account_actions', coalesce((select jsonb_agg(jsonb_build_object('kind', s.kind, 'reason', s.reason, 'from', s.created_at,
+        'until', s.ends_at, 'lifted', s.lifted_at) order by s.created_at) from public.axon_sanctions s where s.user_id = me), '[]'::jsonb),
+    'review_requests', coalesce((select jsonb_agg(jsonb_build_object('message', a.message, 'status', a.status,
+        'answer', a.decision_note, 'sent', a.created_at) order by a.created_at)
+        from public.axon_appeals a join public.axon_sanctions s on s.id = a.sanction_id where s.user_id = me), '[]'::jsonb),
+    'orders', coalesce((select jsonb_agg((to_jsonb(o) - 'customer_id') || jsonb_build_object(
+        'store_name', s.name,
+        'receipt_code', (select r.code from public.axon_receipts r where r.order_id = o.id),
+        'items', (select jsonb_agg(jsonb_build_object('name', i.name, 'unit', i.unit, 'qty', i.qty, 'price', i.price))
+                    from public.axon_order_items i where i.order_id = o.id)) order by o.created_at)
+        from public.axon_orders o join public.axon_stores s on s.id = o.store_id where o.customer_id = me), '[]'::jsonb),
+    'reviews', coalesce((select jsonb_agg(jsonb_build_object('store', s.name, 'stars', v.rating, 'words', v.comment, 'date', v.created_at))
+        from public.axon_reviews v join public.axon_stores s on s.id = v.store_id where v.customer_id = me), '[]'::jsonb),
+    'wishlist', coalesce((select jsonb_agg(jsonb_build_object('item', p.name, 'price', p.price))
+        from public.axon_wishlists w join public.axon_products p on p.id = w.product_id where w.user_id = me), '[]'::jsonb),
+    'messages', coalesce((select jsonb_agg(jsonb_build_object('with_business', s.name, 'from', m.sender_role,
+        'text', m.body, 'date', m.created_at) order by m.created_at)
+        from public.axon_messages m
+        join public.axon_conversations c on c.id = m.conversation_id
+        join public.axon_stores s on s.id = c.store_id
+        where (c.customer_id = me or s.owner_id = me) and m.deleted_at is null), '[]'::jsonb),
+    'suggestions', coalesce((select jsonb_agg(to_jsonb(f) - 'user_id' order by f.created_at)
+        from public.axon_feedback f where f.user_id = me), '[]'::jsonb),
+    'businesses', coalesce((select jsonb_agg(to_jsonb(s) - 'owner_id' || jsonb_build_object(
+        'items', coalesce((select jsonb_agg(to_jsonb(p) - 'store_id' order by p.name) from public.axon_products p where p.store_id = s.id), '[]'::jsonb),
+        'sales', coalesce((select jsonb_agg(to_jsonb(x) - 'store_id' order by x.sold_at) from public.axon_sales x where x.store_id = s.id), '[]'::jsonb),
+        'expenses', coalesce((select jsonb_agg(to_jsonb(e) - 'store_id' order by e.spent_on) from public.axon_expenses e where e.store_id = s.id), '[]'::jsonb),
+        'customer_orders', coalesce((select jsonb_agg(to_jsonb(o) - 'store_id' - 'customer_id' - v_private order by o.created_at)
+            from public.axon_orders o where o.store_id = s.id), '[]'::jsonb)) order by s.created_at)
+        from public.axon_stores s where s.owner_id = me), '[]'::jsonb)
+  );
+end $$;
+revoke all on function public.axon_my_export() from public, anon;
+grant execute on function public.axon_my_export() to authenticated;

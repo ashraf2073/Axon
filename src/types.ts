@@ -143,7 +143,13 @@ export interface Product {
   image_url: string | null;
   active: boolean;
   created_at: string;
+  /** what the scanner reads on the item; unique inside one business */
+  barcode?: string | null;
 }
+
+/** How an item looks to a customer: never the stock, the cost or the low-stock threshold. */
+export type StockState = 'available' | 'low' | 'out';
+export type ShopProduct = Omit<Product, 'cost' | 'stock' | 'low_alert' | 'track_stock' | 'barcode'> & { stock_state: StockState };
 
 export interface Sale {
   id: string;
@@ -297,6 +303,8 @@ export interface ChatMessage {
   order_id: string | null;
   order_code: string | null;
   created_at: string;
+  /** how far one of my own messages has got; null for the other side's */
+  status?: 'sent' | 'delivered' | 'seen' | null;
 }
 
 export interface ChatDetail {
@@ -447,6 +455,42 @@ export interface MyReview {
   rating: number;
   comment: string;
   created_at: string;
+  /** the AXON team removed it: it no longer counts and cannot be changed */
+  hidden?: boolean;
+}
+
+/** A person who joined at the shop counter and ordered from this business lately. */
+export interface WalkInCustomer {
+  id: string;
+  name: string;
+  phone: string;
+  customer_code: string | null;
+  last_order_at: string;
+  /** a temporary password was given and has not been used yet */
+  waiting: boolean;
+  last_reset_at: string | null;
+}
+
+/** The temporary password a shop reads to a customer. */
+export interface WalkInReset {
+  pin: string;
+  name: string;
+  customer_code: string | null;
+  expires_at: string;
+}
+
+/** One review as the admin sees it, with who wrote it. */
+export interface AdminReview {
+  id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  store_id: string;
+  store_name: string;
+  reviewer: string;
+  reviewer_email: string;
+  hidden: boolean;
+  hidden_reason: string;
 }
 
 export interface StoreReview {
@@ -465,3 +509,36 @@ export interface StoreReviews {
   stars: Record<'1' | '2' | '3' | '4' | '5', number>;
   reviews: StoreReview[];
 }
+
+// ---- receipts ----------------------------------------------------------------
+
+export interface Receipt {
+  code: string;
+  issued_at: string;
+  passed_at: string | null;
+  store_id: string;
+  store_name: string;
+  store_phone: string;
+  store_location: string;
+  order_id: string | null;
+  reference: string;
+  customer_name: string;
+  customer_code: string;
+  pay_method: PayMethod | null;
+  currency: Currency;
+  total: number;
+  delivery_fee: number;
+  status: 'paid' | 'pending' | 'cancelled';
+  paid_at: string | null;
+  items: { name: string; unit: string; qty: number; price: number }[];
+}
+
+export type ReceiptCheck = { found: false } | { found: true; can_pass: boolean; receipt: Receipt };
+
+export interface PassResult {
+  status: 'passed' | 'already' | 'unpaid' | 'cancelled' | 'bad_pin' | 'locked' | 'no_pin' | 'not_found';
+  passed_at?: string;
+}
+
+/** Everything the server holds about one person, for them to download. */
+export type MyExport = Record<string, unknown> & { exported_at: string };

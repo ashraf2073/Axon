@@ -19,7 +19,11 @@ export type RootParams = {
   StoreSetup: undefined;
   // store owner
   OwnerTabs: NavigatorScreenParams<OwnerTabParams> | undefined;
-  ProductForm: { id?: string } | undefined;
+  ProductForm: { id?: string; barcode?: string } | undefined;
+  ScanStock: undefined;
+  ScanShop: { storeId: string; storeName: string; currency: Currency };
+  Receipt: { orderId?: string; saleId?: string };
+  VerifyReceipt: undefined;
   StoreForm: { id?: string } | undefined;
   Businesses: undefined;
   Verification: { storeId: string };
@@ -45,6 +49,7 @@ export type RootParams = {
   Chats: undefined;
   AccountNotice: undefined;
   Reviews: { storeId: string; storeName: string };
+  WalkInCustomers: { storeId: string; storeName: string };
   Chat: { conversationId?: string; storeId?: string; customerId?: string; orderCode?: string; title?: string };
   Settings: undefined;
   ChangePassword: undefined;

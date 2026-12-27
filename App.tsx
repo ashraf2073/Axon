@@ -44,7 +44,11 @@ function ChatWatcher() {
     if (!uid || offline) return;
     void refresh();
     const poll = setInterval(() => void refresh(), 20000);
-    const stop = listenForArrivals(() => void refresh());
+    const stop = listenForArrivals((data) => {
+      void refresh();
+      // a screen that shows chats reloads now instead of waiting for its next check
+      if (data.type === 'chat') useChatBadge.getState().ping(typeof data.conversation_id === 'string' ? data.conversation_id : null);
+    });
     const app = AppState.addEventListener('change', (st) => {
       if (st === 'active') void refresh();
     });

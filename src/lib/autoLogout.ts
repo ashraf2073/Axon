@@ -22,3 +22,11 @@ export function holdAutoLogout(): () => void {
 }
 
 export const autoLogoutHeld = (): boolean => holds > 0;
+
+let cash = false;
+
+/** A customer paying cash in the shop stays logged in until the shop confirms the money. */
+export const setCashWaiting = (on: boolean): void => {
+  cash = on;
+};
+export const cashWaiting = (): boolean => cash;

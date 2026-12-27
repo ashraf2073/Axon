@@ -117,5 +117,28 @@ up.forEach((body, k) => {
     `-- AXON database update (version 3), part ${k + 1} of ${up.length}. Only for a database that already has the earlier parts.\n${second}\n\n${body}`,
   );
 });
+// A database that already has version 6 only needs the version 7 block.
+const at7 = sql.indexOf('-- Version 7:');
+if (at7 >= 0) {
+  const v7 = [];
+  let c7 = '';
+  for (const u of units(sql.slice(sql.lastIndexOf('-- ====', at7)))) {
+    if (c7 && c7.length + u.length > LIMIT) {
+      v7.push(c7);
+      c7 = '';
+    }
+    c7 += u;
+  }
+  if (c7.trim()) v7.push(c7);
+  const dir7 = path.join(root, 'supabase/upgrade-v7');
+  mkdirSync(dir7, { recursive: true });
+  for (const f of readdirSync(dir7)) if (f.endsWith('.sql')) rmSync(path.join(dir7, f));
+  v7.forEach((body, k) => {
+    if (body.length > HARD) throw new Error(`version 7 part ${k + 1} is over ${HARD} characters`);
+    const second = k === v7.length - 1 ? '-- When this last part says Success, the update is done.' : '-- When this part says Success, open the next one.';
+    writeFileSync(path.join(dir7, `v7-part-${k + 1}-of-${v7.length}.sql`), `-- AXON database update (version 7), part ${k + 1} of ${v7.length}. Only if version 6 is already in.\n${second}\n\n${body}`);
+  });
+  console.log(`wrote ${v7.length} version 7 parts`);
+}
 console.log(`wrote ${up.length} upgrade parts:`, up.map((c) => c.length).join(', '), 'characters');
 console.log(`wrote ${chunks.length} parts:`, chunks.map((c) => c.length).join(', '), 'characters');

@@ -31,9 +31,14 @@ import { AdminPanelScreen } from '../screens/shared/AdminPanel';
 import { ChangePasswordScreen } from '../screens/shared/ChangePassword';
 import { ContactScreen } from '../screens/shared/Contact';
 import { PrivacyScreen } from '../screens/shared/Privacy';
+import { WalkInCustomersScreen } from '../screens/owner/WalkInCustomers';
 import { ReviewsScreen } from '../screens/shared/Reviews';
 import { SettingsScreen } from '../screens/shared/Settings';
 import { SuggestionsScreen } from '../screens/shared/Suggestions';
+import { ReceiptScreen } from '../screens/shared/ReceiptScreen';
+import { VerifyReceiptScreen } from '../screens/shared/VerifyReceipt';
+import { ScanShopScreen } from '../screens/customer/ScanShop';
+import { ScanStockScreen } from '../screens/owner/ScanStock';
 import { usePrefs } from '../state/prefs';
 import { useSession } from '../state/session';
 import { isClosed, useStanding } from '../state/standing';
@@ -95,6 +100,7 @@ function infoScreens() {
       <Stack.Screen name="Privacy" component={PrivacyScreen} />
       <Stack.Screen name="AdminGate" component={AdminGateScreen} />
       <Stack.Screen name="AdminPanel" component={AdminPanelScreen} />
+      <Stack.Screen name="VerifyReceipt" component={VerifyReceiptScreen} />
     </>
   );
 }
@@ -103,12 +109,14 @@ function accountScreens() {
   return (
     <>
       <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="Receipt" component={ReceiptScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
       <Stack.Screen name="Suggestions" component={SuggestionsScreen} />
       <Stack.Screen name="Chats" component={ChatsScreen} />
       <Stack.Screen name="Chat" component={ChatScreen} />
       <Stack.Screen name="AccountNotice" component={AccountNoticeScreen} />
       <Stack.Screen name="Reviews" component={ReviewsScreen} />
+      <Stack.Screen name="WalkInCustomers" component={WalkInCustomersScreen} />
       {infoScreens()}
     </>
   );
@@ -155,6 +163,7 @@ export function RootNavigator() {
           <Stack.Screen name="Verification" component={VerificationScreen} />
           <Stack.Screen name="More" component={MoreScreen} />
           <Stack.Screen name="Outbox" component={OutboxScreen} />
+          <Stack.Screen name="ScanStock" component={ScanStockScreen} />
           {accountScreens()}
         </>
       ) : (
@@ -163,6 +172,7 @@ export function RootNavigator() {
           <Stack.Screen name="Storefront" component={StorefrontScreen} />
           <Stack.Screen name="ProductDetail" component={ProductDetailScreen} />
           <Stack.Screen name="Checkout" component={CheckoutScreen} />
+          <Stack.Screen name="ScanShop" component={ScanShopScreen} />
           <Stack.Screen name="OrderDone" component={OrderDoneScreen} options={{ gestureEnabled: false }} />
           {accountScreens()}
         </>

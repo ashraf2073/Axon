@@ -19,6 +19,8 @@ import type {
   StoreKind,
   VerificationDocType,
   VerificationState,
+  WalkInCustomer,
+  WalkInReset,
 } from '../types';
 
 // ---- businesses -------------------------------------------------------
@@ -134,6 +136,7 @@ export interface ProductInput {
   low_alert: number;
   image_url: string | null;
   active: boolean;
+  barcode?: string | null;
 }
 
 export async function listProducts(storeId: string): Promise<Product[]> {
@@ -144,6 +147,24 @@ export async function listProducts(storeId: string): Promise<Product[]> {
     .order('created_at', { ascending: false })
     .limit(1000);
   return (check(res) ?? []) as Product[];
+}
+
+/** People who joined at the shop counter and ordered here in the last 90 days. */
+export async function listWalkInCustomers(storeId: string): Promise<WalkInCustomer[]> {
+  const res = await supabase.rpc('axon_shop_walkins', { p_store: storeId });
+  return (check(res) ?? []) as WalkInCustomer[];
+}
+
+/** A temporary password for a customer who forgot theirs. Read it to them in person; it shows once. */
+export async function resetWalkInPassword(storeId: string, customerId: string): Promise<WalkInReset> {
+  const res = await supabase.rpc('axon_walkin_reset', { p_store: storeId, p_customer: customerId });
+  return check(res) as WalkInReset;
+}
+
+/** The owner's own item with every field, for the edit form. */
+export async function getOwnProduct(id: string): Promise<Product> {
+  const res = await supabase.from('axon_products').select('*').eq('id', id).single();
+  return check(res) as Product;
 }
 
 export async function saveProduct(storeId: string, input: ProductInput, id?: string): Promise<Product> {

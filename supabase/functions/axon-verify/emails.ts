@@ -229,3 +229,150 @@ export function buildEmail(kind: MailKind, ctx: MailContext): Mail {
     ]),
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Emails about actions against an account: the action itself, lifting it, and an answer to a request
+// for a review. Plain and serious: nobody is cheerful about being banned.
+// ---------------------------------------------------------------------------------------------
+
+export type ModerationKind = 'restrict' | 'suspend' | 'ban' | 'lifted' | 'review_denied';
+
+export interface ModerationContext {
+  name: string;
+  /** What was done: the action that was set, lifted or reviewed. */
+  action: 'restrict' | 'suspend' | 'ban';
+  /** The reason the team gave. */
+  reason: string;
+  /** When a suspension ends (ISO). */
+  endsAt?: string | null;
+  /** The team's note, when there is one. */
+  note?: string;
+  /** For "lifted": it was lifted because a review request was granted. */
+  granted?: boolean;
+  /** For "review_denied": the first day the person may ask again (ISO). */
+  nextAppealAt?: string | null;
+  logoUrl?: string;
+  appName?: string;
+}
+
+const ACTION_WORD = { restrict: 'restricted', suspend: 'suspended', ban: 'banned' } as const;
+
+export function buildModerationEmail(kind: ModerationKind, ctx: ModerationContext): Mail {
+  const logoUrl = ctx.logoUrl || DEFAULT_LOGO;
+  const appName = ctx.appName || 'AXON';
+  const name = escapeHtml(firstName(ctx.name));
+  const plainName = firstName(ctx.name);
+  const word = ACTION_WORD[ctx.action];
+  const reason = (ctx.reason || '').trim();
+  const note = (ctx.note || '').trim();
+  const ends = ctx.endsAt ? mailDate(ctx.endsAt) : '';
+  const again = ctx.nextAppealAt ? mailDate(ctx.nextAppealAt) : '';
+
+  if (kind === 'lifted') {
+    const subject = ctx.granted ? 'Your AXON review was granted' : 'Your AXON account is open again';
+    const headline = ctx.granted ? 'Your review was granted. Your account is open again.' : 'Your account is open again.';
+    const paragraphs = [
+      ctx.granted
+        ? `Hello ${name}, the Axon group looked at your request again and lifted the action on your account. You can use AXON normally from now on.`
+        : `Hello ${name}, the action on your AXON account has been lifted. You can use AXON normally from now on.`,
+    ];
+    if (note) paragraphs.push(`What the team wrote: ${escapeHtml(note)}`);
+    const ps = 'Thank you for your patience. Please keep to the rules so we do not have to meet like this again.';
+    return {
+      subject,
+      html: layout({
+        preheader: 'The action on your account was lifted.',
+        kicker: 'Account',
+        accent: C.green,
+        headline,
+        paragraphs,
+        ps,
+        logoUrl,
+        appName,
+      }),
+      text: toText([
+        `Hello ${plainName},`,
+        ctx.granted
+          ? 'The Axon group looked at your request again and lifted the action on your account. You can use AXON normally from now on.'
+          : 'The action on your AXON account has been lifted. You can use AXON normally from now on.',
+        note ? `What the team wrote: ${note}` : '',
+        ps,
+      ]),
+    };
+  }
+
+  if (kind === 'review_denied') {
+    const subject = 'About your AXON request for a review';
+    const headline = `We looked again. Your account stays ${word}.`;
+    const paragraphs = [`Hello ${name}, the Axon group read your request for a review and the action on your account stays as it is.`];
+    if (note) paragraphs.push(`What the team wrote: ${escapeHtml(note)}`);
+    const lines = [
+      `The reason on record: ${escapeHtml(reason)}`,
+      again ? `You can ask again from ${again}. Open the app and use the notice on your account.` : 'You can ask again after 7 days, from the notice in the app.',
+    ];
+    const ps = 'If you have new facts, put them in the next request. That is what we look at.';
+    return {
+      subject,
+      html: layout({
+        preheader: 'The action on your account stays.',
+        kicker: 'Review answered',
+        accent: C.amber,
+        headline,
+        paragraphs,
+        box: { title: 'What now', lines, accent: C.amber },
+        ps,
+        logoUrl,
+        appName,
+      }),
+      text: toText([
+        `Hello ${plainName},`,
+        `The Axon group read your request for a review and the action on your account stays as it is (${word}).`,
+        note ? `What the team wrote: ${note}` : '',
+        `The reason on record: ${reason}`,
+        again ? `You can ask again from ${again}.` : 'You can ask again after 7 days, from the notice in the app.',
+        ps,
+      ]),
+    };
+  }
+
+  // the action itself
+  const what =
+    kind === 'restrict'
+      ? 'You can still sign in and look around, but you cannot place orders, send messages, rate a business or change your business data. A restricted business stays listed and takes no new orders.'
+      : kind === 'suspend'
+        ? `Your account is closed${ends ? ` until ${ends}` : ' for a while'}, then it opens again by itself. If you run a business, it is hidden from customers until then.`
+        : 'Your account is closed until the Axon group lifts the ban. If you run a business, it is hidden from customers.';
+  const subject = `Your AXON account is ${word}`;
+  const headline = `Your account is ${word}.`;
+  const paragraphs = [`Hello ${name}, the Axon group has ${word} your AXON account.`, escapeHtml(what)];
+  const lines = [`${escapeHtml(reason)}`];
+  const next = [
+    'If you think this is a mistake, open the app and use the notice on your account to ask for a review. The team answers there and by email.',
+  ];
+  if (kind !== 'restrict') {
+    next.push('For 30 days from today, a new account made with the same email address or phone number is banned too.');
+  }
+  const ps = 'We would rather have you here following the rules than not at all.';
+  return {
+    subject,
+    html: layout({
+      preheader: `Your AXON account is ${word}.`,
+      kicker: 'Account notice',
+      accent: kind === 'ban' ? C.pink : C.amber,
+      headline,
+      paragraphs,
+      box: { title: 'The reason', lines, accent: kind === 'ban' ? C.pink : C.amber },
+      ps: `${escapeHtml(next.join(' '))} ${escapeHtml(ps)}`,
+      logoUrl,
+      appName,
+    }),
+    text: toText([
+      `Hello ${plainName},`,
+      `The Axon group has ${word} your AXON account.`,
+      what,
+      `The reason: ${reason}`,
+      ...next,
+      ps,
+    ]),
+  };
+}

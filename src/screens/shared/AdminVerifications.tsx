@@ -85,8 +85,8 @@ function Request({ r, code, onChanged }: { r: AdminVerification; code: string; o
             try {
               await adminSendDecisionEmail(code, r.id);
               toast.success(approve ? 'Tick given and the owner was emailed.' : 'Declined and the owner was emailed.');
-            } catch {
-              toast.info('Saved. The email could not be sent yet. Use "Send the email again" below.');
+            } catch (e) {
+              toast.info(`Saved. ${friendly(e)} You can use "Send the email again" below.`);
             }
             setBusy(false);
             onChanged();

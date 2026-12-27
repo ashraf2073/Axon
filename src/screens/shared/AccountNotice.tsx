@@ -14,6 +14,7 @@ import { colors } from '../../theme';
 import type { MySanction } from '../../types';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Fields';
+import { DownloadData } from '../../ui/DownloadData';
 import { Input } from '../../ui/Input';
 import { Card } from '../../ui/Layout';
 import { Logo } from '../../ui/Logo';
@@ -137,6 +138,7 @@ export function AccountNoticeGate() {
         {standing === 'banned' ? 'Account banned' : 'Account suspended'}
       </Text>
       <Notices />
+      <DownloadData />
       <Button
         title="Check again"
         variant="outline"
@@ -161,6 +163,7 @@ export function AccountNoticeScreen(_: NativeStackScreenProps<RootParams, 'Accou
     <Screen>
       <Header title="Account notice" />
       <Notices restrictedOnly />
+      <DownloadData />
       <Text v="small" style={{ marginTop: 4 }}>
         {CONTACT.email}
       </Text>

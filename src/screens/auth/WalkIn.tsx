@@ -29,6 +29,9 @@ export function WalkInScreen({ navigation, route }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remembered, setRemembered] = useState(false);
+  // the shop gave a temporary password: the customer now chooses their own
+  const [needNew, setNeedNew] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
 
   // someone who has been here before on this phone starts with their details filled in
   useEffect(() => {
@@ -48,6 +51,7 @@ export function WalkInScreen({ navigation, route }: Props) {
     name: name.trim().length < 2 ? 'Enter your name.' : null,
     phone: phone.replace(/\D/g, '').length < 9 ? 'Enter your phone number, for example 0712 345 678.' : null,
     password: password.length < 6 ? 'Use at least 6 characters.' : null,
+    newPassword: !needNew ? null : newPassword.length < 6 ? 'Use at least 6 characters.' : newPassword === password ? 'Choose a different password than the temporary one.' : null,
   };
 
   const submit = async () => {
@@ -56,7 +60,11 @@ export function WalkInScreen({ navigation, route }: Props) {
     if (Object.values(errs).some(Boolean)) return;
     setBusy(true);
     try {
-      const out = await enterShop({ storeId, name: name.trim(), phone: phone.trim(), password });
+      const out = await enterShop({ storeId, name: name.trim(), phone: phone.trim(), password, newPassword: needNew ? newPassword : undefined });
+      if (out.mustChange) {
+        setNeedNew(true);
+        return;
+      }
       // the app opens the shop by itself
       toast.success(
         out.isNew
@@ -91,6 +99,14 @@ export function WalkInScreen({ navigation, route }: Props) {
       ) : null}
 
       <Input label="Your name" icon="user" value={name} onChangeText={setName} autoCapitalize="words" error={touched ? errs.name : null} />
+      {needNew ? (
+        <Notice tone="warn">
+          <Text v="body" color={colors.text}>
+            The shop gave you a temporary password. Choose your own password to carry on. Do not share it, not even with the shop.
+          </Text>
+        </Notice>
+      ) : null}
+
       <Input
         label="Phone number"
         icon="phone"
@@ -101,20 +117,36 @@ export function WalkInScreen({ navigation, route }: Props) {
         error={touched ? errs.phone : null}
       />
       <Input
-        label="Password or PIN"
+        label={needNew ? 'Temporary password' : 'Password or PIN'}
         icon="lock"
         value={password}
         onChangeText={setPassword}
+        editable={!needNew}
         secure
         autoCapitalize="none"
         placeholder="At least 6 characters"
         error={touched ? errs.password : null}
-        hint="Choose something you will remember. Do not share it."
+        hint={needNew ? undefined : 'Choose something you will remember. Do not share it.'}
         onSubmitEditing={() => void submit()}
         returnKeyType="go"
       />
+      {needNew ? (
+        <Input
+          label="New password"
+          icon="lock"
+          value={newPassword}
+          onChangeText={setNewPassword}
+          secure
+          autoCapitalize="none"
+          placeholder="At least 6 characters"
+          error={touched ? errs.newPassword : null}
+          hint="Choose something you will remember."
+          onSubmitEditing={() => void submit()}
+          returnKeyType="go"
+        />
+      ) : null}
 
-      <Button title="Start shopping" icon="arrow-right" onPress={() => void submit()} loading={busy} style={{ marginTop: 6 }} />
+      <Button title={needNew ? 'Save my password and start' : 'Start shopping'} icon="arrow-right" onPress={() => void submit()} loading={busy} style={{ marginTop: 6 }} />
 
       <View style={{ height: 14 }} />
       <Text v="small" center color={colors.muted}>

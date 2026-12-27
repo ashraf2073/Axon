@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { adminCall } from '../../api/account';
+import { emailAboutAction, type ModerationMailEvent } from '../../api/moderation';
 import { friendly } from '../../lib/errors';
 import { formatDateTime, timeAgo } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -19,6 +20,12 @@ const KIND_LABEL: Record<SanctionKind, string> = { restrict: 'Restricted', suspe
 const STANDING_LABEL: Record<Standing, string> = { good: 'In good standing', restricted: 'Restricted', suspended: 'Suspended', banned: 'Banned' };
 const kindColor = (k: SanctionKind | Standing) => (k === 'ban' || k === 'banned' ? colors.red : k === 'suspend' || k === 'suspended' ? colors.amber : k === 'good' ? colors.green : colors.purple);
 const DAY_CHOICES = [1, 3, 7, 14, 30, 90];
+
+/** Emails the person about what was just done and says how it went, in the same message as the result. */
+async function done(code: string, ev: ModerationMailEvent, message: string) {
+  const mail = await emailAboutAction(code, ev);
+  toast.success(mail.sent ? `${message} The person was emailed.` : mail.problem ? `${message} The email was not sent: ${mail.problem}` : message);
+}
 
 /**
  * Ban, suspend and restrict accounts, and answer the requests for a review.
@@ -167,8 +174,10 @@ function Appeal({ a, code, onChanged }: { a: AdminAppeal; code: string; onChange
             setBusy(true);
             try {
               await adminCall(code, 'decide_appeal', { id: a.id, decision, note: note.trim() });
-              toast.success(decision === 'grant' ? 'Lifted.' : 'Review denied.');
               onChanged();
+              await (decision === 'grant'
+                ? done(code, { event: 'lifted', id: a.sanction_id }, 'Lifted.')
+                : done(code, { event: 'denied', id: a.id }, 'Review denied.'));
             } catch (e) {
               toast.error(friendly(e));
             } finally {
@@ -236,8 +245,8 @@ function AccountCard({
             onPress: async () => {
               try {
                 await adminCall(code, 'lift_sanction', { id: liveAction.id, note: 'Lifted by the AXON team' });
-                toast.success('Lifted.');
                 onChanged();
+                await done(code, { event: 'lifted', id: liveAction.id }, 'Lifted.');
               } catch (e) {
                 toast.error(friendly(e));
               }
@@ -300,8 +309,8 @@ function SanctionCard({ s, code, onChanged }: { s: AdminSanction; code: string; 
         onPress: async () => {
           try {
             await adminCall(code, 'lift_sanction', { id: s.id, note: 'Lifted by the AXON team' });
-            toast.success('Lifted.');
             onChanged();
+            await done(code, { event: 'lifted', id: s.id }, 'Lifted.');
           } catch (e) {
             toast.error(friendly(e));
           }
@@ -375,10 +384,10 @@ function ActionSheet({
     setError(null);
     setBusy(true);
     try {
-      await adminCall(code, 'sanction', { user_id: target.account.id, kind, days: kind === 'ban' ? null : days, reason: reason.trim() });
-      toast.success(`${KIND_LABEL[kind]}.`);
+      const res = await adminCall<{ id: string }>(code, 'sanction', { user_id: target.account.id, kind, days: kind === 'ban' ? null : days, reason: reason.trim() });
       close();
       onDone();
+      await done(code, { event: 'imposed', id: res.id }, `${KIND_LABEL[kind]}.`);
     } catch (e) {
       setError(friendly(e));
     } finally {

@@ -105,10 +105,12 @@ export interface FakeReview {
   comment: string;
   created_at: string;
   updated_at: string;
+  hidden_at?: string | null;
+  hidden_reason?: string;
 }
 
 export interface FakeEmail {
-  kind: 'submitted' | 'decided';
+  kind: 'submitted' | 'decided' | 'imposed' | 'lifted' | 'denied';
   to: string;
   id: string;
 }
@@ -125,7 +127,9 @@ export const backend = {
   listeners: new Set<(event: string, s: FakeSession | null) => void>(),
   accounts: [] as Account[],
   /** people who joined in a shop: phone number (digits) to their account and password */
-  walkins: {} as Record<string, { id: string; password: string; failed: number; lockedUntil: number }>,
+  walkins: {} as Record<string, { id: string; password: string; failed: number; lockedUntil: number; mustChange?: boolean; resetAt?: number }>,
+  /** every temporary password a shop gave */
+  walkinResets: [] as { user_id: string; store_id: string; owner_id: string; at: number }[],
   /** the in-shop sign-in helper is down */
   walkinDown: false,
   profiles: [] as Profile[],
@@ -227,6 +231,7 @@ export function resetBackend() {
   backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
   backend.walkins = {};
+  backend.walkinResets = [];
   backend.walkinDown = false;
   backend.resetCodes = {};
   backend.requireConfirm = false;

@@ -105,7 +105,7 @@ export const PRIVACY: { title: string; body: string[] }[] = [
       'Account: your name, email, phone number and whether you are a store owner or a customer.',
       'Store owners: your business profile, the place of your business on the map, items with prices, pictures and stock levels, sales and expenses.',
       'Customers: the name and phone number you use at checkout, your orders and your wishlist.',
-      'Customers who shop in a shop: the name, phone number and password you give at the shop counter. The phone number becomes your sign-in, and your password is kept only in hashed form.',
+      'Customers who shop in a shop: the name, phone number and password you give at the shop counter. The phone number becomes your sign-in, and your password is kept only in hashed form. If you forget it, a business you ordered from in the last 90 days can give you a temporary password that works for 24 hours; you then choose your own, and each such reset is logged.',
       'Everyone: messages in chats with a business, ratings and reviews you write, and suggestions you send to the AXON team.',
     ],
   },
@@ -183,13 +183,14 @@ export const PRIVACY: { title: string; body: string[] }[] = [
     body: [
       'After shopping, customers may rate a business from 1 to 5 stars and write a few words. You can skip it, and you can change your rating later from your orders.',
       'The stars, your comment and your first name (never your last name) are shown to everyone who looks at that business, and the business owner sees them too. Each customer counts once per business, with their newest rating.',
+      'The AXON team can hide a review that breaks the rules. A hidden review no longer counts, and its writer is told in their orders. The reason is kept for the team.',
     ],
   },
   {
     title: 'Actions against accounts',
     body: [
       'The AXON team can restrict, suspend or ban an account that breaks the rules. A restricted account can look around but cannot order, message, rate or change business data. A suspended account is closed for the number of days chosen and then opens again by itself. A banned account stays closed until the team lifts it. A suspended or banned business is hidden from customers.',
-      'You are always told the reason, and you can ask for a review from the notice screen. The AXON team answers there. After a refusal you can ask again after 7 days.',
+      'You are always told the reason, shown on the notice screen and sent to your email address if you have one, and you can ask for a review from the notice screen. The AXON team answers there. After a refusal you can ask again after 7 days.',
       'To stop a banned or suspended person from simply opening a new account, the email address and phone number of the account are kept for 30 days after the action started. A new account made with the same email address or phone number in that time is banned automatically, and its owner can ask for a review too. After 30 days that record is no longer used.',
     ],
   },

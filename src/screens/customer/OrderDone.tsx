@@ -1,10 +1,13 @@
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
-import { autoLogout, autoLogoutHeld, holdAutoLogout } from '../../lib/autoLogout';
+import { BackHandler, View } from 'react-native';
+import { autoLogout, autoLogoutHeld, holdAutoLogout, setCashWaiting } from '../../lib/autoLogout';
+import { loadReceipt } from '../../lib/receipt';
 import { payLabel } from '../../lib/content';
 import { money } from '../../lib/format';
 import { enablePush } from '../../lib/push';
+import type { Receipt } from '../../types';
 import type { RootParams } from '../../nav/types';
 import { useSession } from '../../state/session';
 import { colors, tint } from '../../theme';
@@ -13,10 +16,14 @@ import { Notice } from '../../ui/Fields';
 import { RateForm } from '../../ui/RateForm';
 import { Icon } from '../../ui/Icon';
 import { Card, Row } from '../../ui/Layout';
+import { ReceiptView } from '../../ui/ReceiptView';
 import { Screen } from '../../ui/Screen';
 import { Text } from '../../ui/Text';
 
 type Props = NativeStackScreenProps<RootParams, 'OrderDone'>;
+
+/** How often the waiting screen asks whether the payment is in, in milliseconds. */
+export const receiptTiming = { ms: 4000 };
 
 export function OrderDoneScreen({ route, navigation }: Props) {
   const { code, total, currency, storeName, payMethod, fulfilment, deliveryFee, storeId, orderId } = route.params;
@@ -29,6 +36,41 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   // a person in the shop is asked for stars right away, because they are logged out in a moment
   const [rated, setRated] = useState<'no' | 'sent' | 'skipped'>('no');
   const release = useRef<(() => void) | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const picking = useRef<(() => void) | null>(null);
+  // cash in the shop: no countdown until the shop has the money and the receipt says so
+  const waitingCash = walkin && payMethod === 'cash' && !!orderId && receipt?.status !== 'paid' && receipt?.status !== 'cancelled';
+  const settled = receipt?.status === 'paid' || receipt?.status === 'cancelled';
+
+  useEffect(() => {
+    if (!orderId || settled) return;
+    let on = true;
+    const load = () =>
+      void loadReceipt({ orderId })
+        .then((r) => on && setReceipt(r))
+        .catch(() => undefined);
+    load();
+    const t = setInterval(load, receiptTiming.ms);
+    return () => {
+      on = false;
+      clearInterval(t);
+    };
+  }, [orderId, settled]);
+
+  useEffect(() => {
+    setCashWaiting(waitingCash);
+  }, [waitingCash]);
+  useEffect(
+    () => () => {
+      setCashWaiting(false);
+      picking.current?.();
+    },
+    [],
+  );
+  const onPicking = (busy: boolean) => {
+    picking.current?.();
+    picking.current = busy ? holdAutoLogout() : null;
+  };
   const holdWhileRating = () => {
     if (!release.current) release.current = holdAutoLogout();
   };
@@ -38,6 +80,15 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   };
   useEffect(() => letGo, []);
 
+  // on a shared phone the back button must not slip past this screen and its log-out
+  useFocusEffect(
+    useCallback(() => {
+      if (!walkin) return;
+      const back = BackHandler.addEventListener('hardwareBackPress', () => true);
+      return () => back.remove();
+    }, [walkin]),
+  );
+
   const logOut = useCallback(() => {
     setLeaving(true);
     // this phone only: the customer's other devices stay signed in
@@ -45,7 +96,7 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   }, [signOut]);
 
   useEffect(() => {
-    if (!walkin) return;
+    if (!walkin || waitingCash) return;
     if (left <= 0) {
       logOut();
       return;
@@ -53,7 +104,7 @@ export function OrderDoneScreen({ route, navigation }: Props) {
     // the countdown waits while the person is in the chat with the shop
     const t = setTimeout(() => (autoLogoutHeld() ? setTick((n) => n + 1) : setLeft((n) => n - 1)), 1000);
     return () => clearTimeout(t);
-  }, [walkin, left, tick, logOut]);
+  }, [walkin, waitingCash, left, tick, logOut]);
 
   // an online customer is asked, once, to allow notifications so the shop's replies reach them
   useEffect(() => {
@@ -137,6 +188,8 @@ export function OrderDoneScreen({ route, navigation }: Props) {
         </Text>
       ) : null}
 
+      {receipt ? <ReceiptView receipt={receipt} onBusy={onPicking} /> : null}
+
       {storeId ? (
         <Button title="Open the chat to pay" icon="message-circle" onPress={openChat} style={{ marginBottom: 12 }} />
       ) : null}
@@ -147,6 +200,8 @@ export function OrderDoneScreen({ route, navigation }: Props) {
             <Text v="body" color={colors.text}>
               {leaving
                 ? 'Logging you out.'
+                : waitingCash
+                  ? `Pay ${money(total, currency)} in cash at the counter. You stay logged in until ${storeName} confirms it, then your receipt is saved.`
                 : `Write down your order number. For your safety you will be logged out in ${left} seconds, so nobody else can use your account on this phone.`}
             </Text>
           </Notice>

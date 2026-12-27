@@ -1,6 +1,6 @@
 import { Alert } from 'react-native';
 import { toast } from '../lib/toast';
-import type { Product } from '../types';
+import type { ShopProduct } from '../types';
 import { useCart, type CartStore } from './cart';
 
 /**
@@ -8,7 +8,7 @@ import { useCart, type CartStore } from './cart';
  * shopper picks from a different store they are asked whether to start over.
  * `onAdded` runs once the item is really in the cart.
  */
-export function addToCart(store: CartStore, p: Product, qty = 1, onAdded?: () => void): void {
+export function addToCart(store: CartStore, p: ShopProduct, qty = 1, onAdded?: () => void): void {
   const cart = useCart.getState();
   const res = cart.add(store, p, qty);
   if (res === 'added') {

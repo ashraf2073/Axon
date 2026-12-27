@@ -2,7 +2,7 @@ import { analysisAdvice, smartTips, totals } from '../src/lib/analytics';
 import { money, num, parseNumber, periodRange } from '../src/lib/format';
 import { cartTotal, useCart } from '../src/state/cart';
 import { useBiz } from '../src/state/biz';
-import type { Analytics, Product } from '../src/types';
+import type { Analytics, ShopProduct } from '../src/types';
 
 const base: Analytics = {
   revenue: 0,
@@ -84,20 +84,22 @@ describe('formatting', () => {
 describe('cart rules', () => {
   const store = { id: 's1', name: 'Farm', currency: 'KES' as const };
   const other = { id: 's2', name: 'Shop', currency: 'KES' as const };
-  const milk = { id: 'm', name: 'Milk', price: 130, unit: 'litre', image_url: null, track_stock: true, stock: 3 } as Product;
-  const soap = { id: 'x', name: 'Soap', price: 50, unit: 'piece', image_url: null, track_stock: false, stock: 0 } as Product;
-  const gone = { ...milk, id: 'g', stock: 0 } as Product;
+  const milk = { id: 'm', name: 'Milk', price: 130, unit: 'litre', image_url: null, stock_state: 'available' } as ShopProduct;
+  const soap = { id: 'x', name: 'Soap', price: 50, unit: 'piece', image_url: null, stock_state: 'available' } as ShopProduct;
+  const gone = { ...milk, id: 'g', stock_state: 'out' } as ShopProduct;
 
   beforeEach(() => useCart.setState(useCart.getInitialState(), true));
 
-  test('quantity is capped by stock and the total is exact', () => {
+  test('quantities add up and the total is exact; the cart never knows the stock, the server checks it', () => {
     expect(useCart.getState().add(store, milk, 2)).toBe('added');
     expect(useCart.getState().add(store, milk, 5)).toBe('added');
-    expect(useCart.getState().items[0].qty).toBe(3);
+    expect(useCart.getState().items[0].qty).toBe(7);
     useCart.getState().setQty('m', 10);
-    expect(useCart.getState().items[0].qty).toBe(3);
+    expect(useCart.getState().items[0].qty).toBe(10);
+    useCart.getState().setQty('m', 3);
     useCart.getState().add(store, soap, 2);
     expect(cartTotal(useCart.getState())).toBe(3 * 130 + 2 * 50);
+    expect(JSON.stringify(useCart.getState().items)).not.toMatch(/stock|maxQty|cost/);
   });
 
   test('a cart holds one store at a time and sold-out items are refused', () => {

@@ -83,6 +83,7 @@ export function friendly(e: unknown): string {
   if (m.includes('cannot coerce the result to a single json object') || m.includes('json object requested')) {
     return 'That could not be found. It may have been removed, or it is not yours to change.';
   }
+  if (m.includes('axon_products_barcode_key')) return 'Another item in this business already has that barcode.';
   if (m.includes('duplicate key')) return 'That already exists.';
   if (m.includes('violates check constraint')) return 'One of the values is not allowed. Please check your entries.';
   if (m.includes('function public.axon_') && m.includes('does not exist')) {

@@ -274,11 +274,14 @@ test('the admin finds an account and restricts it, and can lift it', async () =>
   expect(backend.sanctions[0]).toMatchObject({ user_id: w.customer.id, kind: 'restrict', reason: 'Rude to the shop staff', ends_at: null });
   await screen.findByText(/Actions in force \(1\)/, {}, SLOW);
   expect(screen.getAllByText('Restricted').length).toBeGreaterThan(0);
+  // the person is emailed about it
+  await waitFor(() => expect(backend.emails).toEqual([{ kind: 'imposed', to: 'cust@axon.test', id: backend.sanctions[0].id }]), SLOW);
 
   answerAlert('Lift');
   await fireEvent.press(screen.getAllByText('Lift the action')[0]);
   await waitFor(() => expect(backend.sanctions[0].lifted_at).not.toBeNull(), SLOW);
   await screen.findByText(/Actions in force \(0\)/, {}, SLOW);
+  await waitFor(() => expect(backend.emails.map((m) => m.kind)).toEqual(['imposed', 'lifted']), SLOW);
 });
 
 test('a suspension needs a number of days, and a ban needs none', async () => {
@@ -333,6 +336,7 @@ test('the admin can grant a review request, which lifts the action', async () =>
   expect(s.lifted_at).not.toBeNull();
   expect(a.status).toBe('granted');
   await screen.findByText(/Review requests \(0\)/, {}, SLOW);
+  await waitFor(() => expect(backend.emails).toEqual([{ kind: 'lifted', to: 'cust@axon.test', id: s.id }]), SLOW);
 
   // the person is back in
   backend.session = null;
@@ -351,6 +355,7 @@ test('the admin can deny a review request, and the action stays', async () => {
   await fireEvent.press(screen.getByText('Deny'));
   await waitFor(() => expect(backend.appeals[0].status).toBe('denied'), SLOW);
   expect(s.lifted_at).toBeNull();
+  await waitFor(() => expect(backend.emails).toEqual([{ kind: 'denied', to: 'cust@axon.test', id: backend.appeals[0].id }]), SLOW);
   as(w.customer.id);
   const [mine] = (await moderationApi.myStanding()).sanctions;
   expect(mine.appeal).toMatchObject({ status: 'denied', decision_note: 'We checked the orders' });
@@ -368,4 +373,40 @@ test('the admin cannot stack a weaker action on a stronger one', async () => {
   await expect(
     accountApi.adminCall(backend.adminCode, 'sanction', { user_id: w.owner.id, kind: 'suspend', days: null, reason: 'No days given' }),
   ).rejects.toThrow(/how many days/);
+});
+
+test('an email that cannot be sent never undoes what the admin did', async () => {
+  const w = seedWorld();
+  backend.emailsBroken = true;
+  await unlockAdmin();
+  await type('Find an account', 'Brian');
+  await fireEvent.press(screen.getByText('Search'));
+  await screen.findByText('Brian Buyer', {}, SLOW);
+  await fireEvent.press(screen.getByText('Ban'));
+  await type('Reason (the person reads this)', 'Took money for orders that never came');
+  await fireEvent.press(screen.getByText('Ban this account'));
+  await waitFor(() => expect(backend.sanctions).toHaveLength(1), SLOW);
+  await screen.findByText(/Actions in force \(1\)/, {}, SLOW);
+  expect(backend.sanctions[0]).toMatchObject({ user_id: w.customer.id, kind: 'ban' });
+  expect(backend.emails).toHaveLength(0);
+  // the person still sees it in the app
+  as(w.customer.id);
+  expect((await moderationApi.myStanding()).standing).toBe('banned');
+});
+
+test('an account made at a shop counter, and an automatic ban, are never emailed', async () => {
+  const w = seedWorld();
+  const walkin = backend.profiles.find((p) => p.id === w.customer.id)!;
+  walkin.walkin = true;
+  const manual = sanction(w.customer.id, 'ban');
+  const { moderationApi: api } = require('./mockApi');
+  expect(await api.emailAboutAction('x', { event: 'imposed', id: manual.id })).toEqual({ sent: false, problem: null });
+  walkin.walkin = false;
+  const auto = sanction(w.owner.id, 'ban', { evasion_of: 'old' });
+  expect(await api.emailAboutAction('x', { event: 'imposed', id: auto.id })).toEqual({ sent: false, problem: null });
+  // a normal one goes once and only once
+  const normal = sanction(w.customer.id, 'suspend');
+  expect((await api.emailAboutAction('x', { event: 'imposed', id: normal.id })).sent).toBe(true);
+  expect((await api.emailAboutAction('x', { event: 'imposed', id: normal.id })).sent).toBe(false);
+  expect(backend.emails).toHaveLength(1);
 });

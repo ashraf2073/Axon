@@ -218,6 +218,7 @@ export function SalesScreen() {
                       </Text>
                     ) : null}
                   </View>
+                  {s.pending ? null : <ReceiptLink saleId={s.id} />}
                   {s.order_id ? (
                     <Badge label="Online order" color={colors.blueLight} />
                   ) : (
@@ -333,6 +334,21 @@ export function SalesScreen() {
   );
 }
 
+function ReceiptLink({ saleId }: { saleId: string }) {
+  const nav = useNavigation<OwnerNav>();
+  return (
+    <Pressable
+      onPress={() => nav.navigate('Receipt', { saleId })}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel="Receipt for this sale"
+      style={{ padding: 4, marginRight: 10 }}
+    >
+      <Icon name="file-text" size={17} color={colors.blueLight} />
+    </Pressable>
+  );
+}
+
 function OrderCard({
   o,
   fmt,
@@ -355,6 +371,7 @@ function OrderCard({
   const awaiting = (o.status === 'placed' || o.status === 'processing') && o.payment_status === 'awaiting';
   return (
     <Card accent={c} style={{ marginBottom: 10 }}>
+      <Button title="Receipt" icon="file-text" variant="ghost" size="sm" onPress={() => nav.navigate('Receipt', { orderId: o.id })} />
       <Row justify="space-between" style={{ marginBottom: 6 }}>
         <Text v="h3">{o.code}</Text>
         <Badge label={ORDER_STATUS_LABEL[o.status]} color={c} />

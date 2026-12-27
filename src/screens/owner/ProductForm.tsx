@@ -1,8 +1,10 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
-import { getProduct } from '../../api/customer';
-import { deleteProduct, saveProduct, type ProductInput } from '../../api/owner';
+import { deleteProduct, getOwnProduct, saveProduct, type ProductInput } from '../../api/owner';
+import { barcodeSvg, isBarcode, newBarcode } from '../../lib/codes';
+import { escapeHtml } from '../../lib/exportData';
+import { print } from '../../lib/files';
 import { PRODUCT_KINDS } from '../../lib/content';
 import { friendly } from '../../lib/errors';
 import { money, num, parseNumber } from '../../lib/format';
@@ -15,6 +17,8 @@ import { useActiveStore } from '../../state/session';
 import { colors, radius } from '../../theme';
 import type { ProductKind } from '../../types';
 import { Button } from '../../ui/Button';
+import { Barcode } from '../../ui/Codes';
+import { Scanner } from '../../ui/Scanner';
 import { Chip, ChipWrap } from '../../ui/Chips';
 import { MenuRow, Notice, SwitchRow } from '../../ui/Fields';
 import { Icon } from '../../ui/Icon';
@@ -44,7 +48,7 @@ export function ProductFormScreen({ navigation, route }: Props) {
   const id = route.params?.id;
   const store = useActiveStore();
   const bump = useBiz((s) => s.bump);
-  const existing = useData(() => getProduct(id!), [id], !!id);
+  const existing = useData(() => getOwnProduct(id!), [id], !!id);
 
   const [hydrated, setHydrated] = useState(!id);
   const [name, setName] = useState('');
@@ -58,6 +62,8 @@ export function ProductFormScreen({ navigation, route }: Props) {
   const [track, setTrack] = useState(true);
   const [lowAlert, setLowAlert] = useState('0');
   const [active, setActive] = useState(true);
+  const [barcode, setBarcode] = useState(route.params?.barcode ?? '');
+  const [scanning, setScanning] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
@@ -80,6 +86,7 @@ export function ProductFormScreen({ navigation, route }: Props) {
     setTrack(p.track_stock);
     setLowAlert(String(p.low_alert));
     setActive(p.active);
+    setBarcode(p.barcode ?? '');
     setImageUrl(p.image_url);
     setHydrated(true);
   }, [existing.data, hydrated]);
@@ -97,6 +104,7 @@ export function ProductFormScreen({ navigation, route }: Props) {
     cost: !Number.isFinite(costN) || costN < 0 ? 'Enter a number, or leave empty.' : null,
     unit: unit.trim().length < 1 ? 'Enter a unit, for example kg.' : null,
     stock: track && (!Number.isFinite(stockN) || stockN < 0) ? 'Enter how many you have.' : null,
+    barcode: barcode.trim() && !isBarcode(barcode.trim()) ? 'Use 3 to 64 letters, digits, dots or dashes.' : null,
     low: track && (!Number.isFinite(lowN) || lowN < 0) ? 'Enter a number, or 0 for no alert.' : null,
   };
   const bad = Object.values(errs).some(Boolean);
@@ -152,6 +160,7 @@ export function ProductFormScreen({ navigation, route }: Props) {
         low_alert: track ? lowN : 0,
         image_url,
         active,
+        barcode: barcode.trim() || null,
       };
       await saveProduct(store.id, input, id);
       const old = existing.data?.image_url;
@@ -166,6 +175,11 @@ export function ProductFormScreen({ navigation, route }: Props) {
       setBusy(false);
     }
   };
+
+  const printLabel = () =>
+    print(
+      `<html><body style="font-family:sans-serif;text-align:center">${barcodeSvg(barcode.trim(), 240, 70)}<div>${escapeHtml(barcode.trim())}</div><div>${escapeHtml(name)}</div></body></html>`,
+    ).catch(() => undefined);
 
   const confirmDelete = () => {
     const p = existing.data;
@@ -285,6 +299,28 @@ export function ProductFormScreen({ navigation, route }: Props) {
       </ChipWrap>
       <View style={{ height: 14 }} />
 
+      <SectionTitle title="Barcode" style={{ marginTop: 6 }} />
+      <Input
+        label="Barcode (optional)"
+        value={barcode}
+        onChangeText={setBarcode}
+        autoCapitalize="none"
+        error={show('barcode')}
+        hint="Scan the one on the pack, or make one for things that have none."
+        containerStyle={{ marginBottom: 8 }}
+      />
+      <View style={{ gap: 8, marginBottom: 14 }}>
+        <Button title="Scan barcode" icon="maximize" variant="outline" size="sm" onPress={() => setScanning(true)} />
+        {!barcode.trim() ? (
+          <Button title="Make a new barcode" icon="plus" variant="outline" size="sm" onPress={() => setBarcode(newBarcode())} />
+        ) : isBarcode(barcode.trim()) ? (
+          <>
+            <Barcode value={barcode.trim()} />
+            <Button title="Print label" icon="printer" variant="ghost" size="sm" onPress={() => void printLabel()} />
+          </>
+        ) : null}
+      </View>
+
       <SectionTitle title="Price" style={{ marginTop: 6 }} />
       <Input
         label={`Selling price per ${unit.trim() || 'unit'}`}
@@ -364,6 +400,18 @@ export function ProductFormScreen({ navigation, route }: Props) {
       {id && existing.data ? (
         <Button title="Delete item" variant="danger" icon="trash-2" onPress={confirmDelete} style={{ marginTop: 10 }} />
       ) : null}
+
+      <Sheet visible={scanning} onClose={() => setScanning(false)} title="Scan barcode">
+        {scanning ? (
+          <Scanner
+            label="Or type the barcode"
+            onCode={(c) => {
+              setBarcode(c);
+              setScanning(false);
+            }}
+          />
+        ) : null}
+      </Sheet>
 
       <Sheet visible={picker} onClose={() => setPicker(false)} title="Picture">
         <MenuRow icon="camera" label="Take a photo" onPress={() => void choose('camera')} color={colors.pink} />

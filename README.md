@@ -20,10 +20,10 @@ Stack: Expo SDK 58 (React Native 0.88, TypeScript) and Supabase (Postgres, Auth,
    GitHub secret `ADMIN_PASSCODE` (8 to 64 characters), then run Actions, "Set admin passcode". Only a hash reaches the
    database. Until you do, nobody can open the admin panel. Running the file again never changes the passcode.
    Pasting from a phone: the SQL Editor takes at most 20,000 characters per paste and `schema.sql` is longer. Use the
-   small files in `supabase/parts` instead (`part-1-of-18.sql` to `part-18-of-18.sql`): paste and Run each one, in order,
+   small files in `supabase/parts` instead (`part-1-of-20.sql` to `part-20-of-20.sql`): paste and Run each one, in order,
    in a new query. Together they are exactly `schema.sql`. After changing `schema.sql`, run `node scripts/split-schema.mjs`.
-   If the first 9 parts were already run on your project, run only the files in `supabase/upgrade` (`v3-part-1-of-10.sql`
-   to `v3-part-10-of-10.sql`), in order. Every file is safe to run again.
+   If an older AXON schema was already run on your project, run only the files in `supabase/upgrade`
+   (`v3-part-1-of-12.sql` to `v3-part-12-of-12.sql`), in order. Every file is safe to run again.
 3. In Supabase, open SQL Editor, New query, paste the whole file, press Run. It is safe to run again after updates.
 4. Authentication, Providers, Email: "Confirm email" can be on or off. The app works either way. When it is on, a new
    person is asked for a code from the email right after signing up (see step 5).
@@ -208,13 +208,14 @@ Version 2 is part of the files in step 1 (`supabase/parts` for a new project, `s
   name, a phone number and a password or PIN. The phone number is the identity (254 form, so 0712 345 678 and
   +254712345678 are the same person), each customer gets an ID like `C-1A2B3C`, and a wrong password locks that account
   for a while. A person in a shop always collects (no delivery) and is logged out a few seconds after ordering, on that
-  phone only. Online customers stay logged in. There is no self-service recovery of a walk-in password: ask the shop.
+  phone only. Online customers stay logged in. A customer who forgot their walk-in password asks the shop for a temporary one (see section 10).
   This needs the `axon-walkin` function (see "Deploy functions").
 * **Delivery per shop.** Each shop chooses none, free or paid delivery, a fee, a free-over amount and a note.
 * **Chat.** Every order opens a chat between the customer and the business, with the order and how to pay at the top
   and an "I have paid" button that sends the payment code. Chats are not end-to-end encrypted. An administrator can read
   a chat only after a report is filed and authorized in Admin, Chat reports; every read is logged and closing the report
-  ends the access. Chats are fetched every few seconds, not pushed live.
+  ends the access. An open chat checks for news every 4 seconds while AXON is on screen, and at once when a phone alert for
+  that chat arrives (see section 10).
 * **Notifications.** New messages and orders send a high-priority phone alert through Firebase. One time: create a
   Firebase project, add an Android app with the package `com.tribridge.axon`, put the `google-services.json` file in the
   repository secret `GOOGLE_SERVICES_JSON`, put a service-account key (JSON) in the secret `FIREBASE_SERVICE_ACCOUNT`,
@@ -246,8 +247,56 @@ unlock it; "Accounts" has the review requests, a search, and the actions in forc
   Not now skips it for that order). A person in a shop is asked right after ordering. They can rate or change a rating
   later from Orders. Each customer counts once per business with their newest rating. Everyone sees the stars on shop
   lists and the shop page, and the reviews screen shows the score, how the stars are spread and the newest reviews with
-  first names only. Owners see the same under More, Customer reviews. There is no admin tool to hide a review yet.
-* **Not built yet.** Emails about a ban, suspension, lifting or a review answer: the person sees it in the app only.
+  first names only. Owners see the same under More, Customer reviews. Admins can hide a review (section 10).
+
+## 10. Version 6: hidden stock, emails about actions, hidden reviews, shop-made temporary passwords, faster chat
+
+Redeploy the functions (Actions, "Deploy functions": `axon-verify` and `axon-walkin` changed) and run the files in
+`supabase/upgrade` (or all of `supabase/parts` on a new project). Then install the new APK over the old one.
+
+* **Stock and cost price are no longer readable by customers.** Customers now read items, the wishlist and shop
+  lists through database functions that return only "available", "low" or "out" and never the stock number, the cost
+  price or the low-stock alert. The `axon_products` table can be read by its owner only. The quantity stepper no longer
+  stops at the stock level; the server refuses an order that is too big ("does not have enough in stock") without
+  giving the number.
+* **Emails about actions.** After an admin restricts, suspends, bans, lifts, or answers a review request, the person is
+  emailed from the same Gmail sender as the tick emails (`axon-verify`, action `moderation`). Each email is sent once.
+  Not emailed: shop-counter accounts (no email address), automatic bans of look-alike accounts, and notes starting
+  "Replaced by". If the email fails, the action still stands and Admin says the email did not go.
+* **Hiding reviews.** Admin, Reviews: search by shop, words or reviewer, then "Hide this review" with a reason (kept for
+  the team) or "Show this review again". A hidden review no longer counts in the stars or the list, the writer is told
+  in Orders and cannot edit it.
+* **Temporary password for shop-counter customers.** More, In-shop customers lists customers who ordered in that business
+  in the last 90 days; "Forgot their password" shows a one-time 8-character password valid for 24 hours. The customer
+  types it on the shop screen and must choose their own password before anything opens. Limits: only for in-shop
+  accounts (never online accounts), only for a business in good standing, 3 resets a day per customer, every reset
+  is logged. Be aware that a dishonest shop owner could use this to take over the in-shop account of a customer who
+  ordered there recently; the rules above make it small, not impossible.
+* **Faster chat.** When a phone alert for a chat arrives while AXON is open, the open chat and the chat list refresh at
+  once. Checks every 4 seconds (chat) and 8 seconds (list) remain as a fallback, for example for shop-counter customers
+  who get no alerts, and they pause while AXON is in the background. Chats are not live over the database connection on
+  purpose: that would let the app read the chat tables directly, which weakens the rule that only an authorized report
+  lets an administrator read a chat. Payments by M-Pesa STK push are still not built.
+
+## 11. Version 7: receipts, gate check, scanning, message status, data download
+
+1. Supabase, SQL Editor: run the three files in `supabase/upgrade-v7`, in order (on a new project run all of
+   `supabase/parts` instead).
+2. Actions, "Deploy functions" (`axon-verify` changed).
+3. Actions, "Build Android APK", and install it over the old one.
+
+* **Receipts.** Every order and sale has a receipt with a unique authentication ID, a barcode and a QR code. It is
+  saved on the phone by itself; "Save to my phone files" picks a folder once. A cash customer in the shop stays
+  signed in until the shop confirms the payment.
+* **Gate check.** "Security check" on the first screen (or More, "Check a receipt") scans a receipt and shows whether it
+  is genuine and paid. "Let them pass" needs the gate PIN the owner sets on that screen, and works once per receipt.
+* **Scanning.** Customers scan items into the basket. Owners scan to add stock, and can give an item a new barcode and
+  print its label.
+* **Messages** show Sending, Sent, Delivered, Seen or Unsent.
+* **Your data.** Anyone, including a banned or suspended account, can download it as PDF or JSON. The file of a banned
+  or suspended business leaves out its customers' phone numbers, addresses and order notes.
+* **Email errors.** The admin now sees why an email did not go. "Deploy functions" also sends a test email to your own
+  Gmail address and fails with the reason if Gmail refuses.
 
 ## Known limits
 

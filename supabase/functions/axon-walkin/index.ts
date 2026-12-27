@@ -13,7 +13,7 @@
 // key never leaves this function. Deploy with the "Deploy functions" workflow (without Supabase's own
 // login check, because the person is not signed in yet).
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { checkEntry, walkinEmail } from './walkin.ts';
+import { checkEntry, checkNewPassword, walkinEmail } from './walkin.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -74,7 +74,7 @@ async function enter(req: Request, body: Record<string, unknown>): Promise<Respo
 
   const { data: check, error: checkError } = await service.rpc('axon_walkin_check', { p_phone: phone, p_pin: password });
   if (checkError) throw new Error(checkError.message);
-  const result = check as { status: string; user_id?: string; left?: number; minutes?: number };
+  const result = check as { status: string; user_id?: string; must_change?: boolean; left?: number; minutes?: number };
 
   if (result.status === 'locked') {
     throw new Fail(429, `Too many wrong tries for this number. Try again in ${result.minutes ?? 15} minutes.`, { locked: true });
@@ -88,9 +88,21 @@ async function enter(req: Request, body: Record<string, unknown>): Promise<Respo
     );
   }
 
+  if (result.status === 'expired') {
+    throw new Fail(401, 'That temporary password has expired. Ask the shop for a new one.', { expired: true });
+  }
+
   if (result.status === 'ok' && result.user_id) {
     const profile = await profileOf(result.user_id);
     if (!profile.email) throw new Error('The account has no sign-in address');
+    if (result.must_change) {
+      // the shop gave a temporary password: nobody gets in until the customer has chosen their own
+      const next = checkNewPassword(body, password);
+      if (!next.ok) throw new Fail(400, next.error);
+      if (next.value === null) return reply(200, { ok: true, must_change: true, name: profile.name || name });
+      const { error: pinError } = await service.rpc('axon_walkin_set_pin', { p_phone: phone, p_pin: next.value });
+      if (pinError) throw new Error(pinError.message);
+    }
     return reply(200, { ok: true, token_hash: await keyFor(profile.email), is_new: false, name: profile.name || name, customer_code: profile.code });
   }
 

@@ -55,6 +55,7 @@ export function StockScreen() {
             {low > 0 ? `, ${low} low` : ''}
           </Text>
         </View>
+        <Button title="Scan" icon="maximize" size="sm" variant="outline" full={false} style={{ marginRight: 8 }} onPress={() => nav.navigate('ScanStock')} />
         <Button title="Add item" icon="plus" size="sm" full={false} onPress={() => nav.navigate('ProductForm')} />
       </Row>
 
