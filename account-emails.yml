@@ -1,0 +1,37 @@
+name: Send account emails
+
+# Emails people whose suspension or restriction has run out, and retries account emails that did not
+# go through. Runs by itself every hour; "Run workflow" sends them now.
+# Needs the SUPABASE_URL secret (the same one the APK build uses) and the deployed axon-verify function.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask axon-verify to send what is due
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          if [ -z "$SUPABASE_URL" ]; then
+            echo "::error::The SUPABASE_URL secret is missing (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          url="${SUPABASE_URL%/}/functions/v1/axon-verify"
+          status=$(curl -sS -o answer.json -w '%{http_code}' -X POST "$url" -H 'content-type: application/json' -d '{"action":"due"}')
+          cat answer.json; echo
+          if [ "$status" != "200" ]; then
+            echo "::error::axon-verify answered $status. Run 'Deploy functions' first."
+            exit 1
+          fi
+          if ! grep -q '"failed":0' answer.json; then
+            echo "::error::Some emails did not send. Check the function logs in Supabase and the Gmail App Password."
+            exit 1
+          fi
