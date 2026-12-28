@@ -1,8 +1,10 @@
+import { useNavigation } from '@react-navigation/native';
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { friendly } from '../../lib/errors';
 import { money, num, parseNumber } from '../../lib/format';
 import { submitSale } from '../../lib/ownerData';
+import type { OwnerNav } from '../../nav/types';
 import { toast } from '../../lib/toast';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
@@ -30,6 +32,7 @@ export function SellSheet({
   store: Store;
   onClose: () => void;
 }) {
+  const nav = useNavigation<OwnerNav>();
   const dateFormat = useSession((s) => s.profile?.date_format ?? 'DD/MM/YYYY');
   const [qty, setQty] = useState(1);
   const [price, setPrice] = useState('');
@@ -78,9 +81,11 @@ export function SellSheet({
         soldAt,
       });
       toast.success(
-        saved.queued ? 'Saved on this phone. It will be sent when you are online.' : `Sale recorded. ${saved.txn}`,
+        saved.queued ? 'Saved on this phone. It will be sent when you are online. Its receipt is made then.' : `Sale recorded. ${saved.txn}`,
       );
       onClose();
+      // the receipt comes out as soon as the sale is in, and is saved on this phone
+      if (!saved.queued && saved.saleId) nav.navigate('Receipt', { saleId: saved.saleId });
     } catch (e) {
       setError(friendly(e));
     } finally {

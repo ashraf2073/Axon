@@ -10,7 +10,9 @@ import { useCart } from '../src/state/cart';
 import { useNet } from '../src/state/net';
 import { useOutbox } from '../src/state/outbox';
 import { usePrefs } from '../src/state/prefs';
+import { resetSaver } from '../src/state/receiptSaver';
 import { useSession } from '../src/state/session';
+import { useVisit } from '../src/state/visit';
 import { useWishlist } from '../src/state/wishlist';
 import { setThemeMode } from '../src/theme';
 import { backend, resetBackend } from './fakeBackend';
@@ -40,6 +42,8 @@ export async function resetAll() {
   useChatBadge.setState(useChatBadge.getInitialState(), true);
   useStanding.setState(useStanding.getInitialState(), true);
   useReviews.setState(useReviews.getInitialState(), true);
+  useVisit.setState(useVisit.getInitialState(), true);
+  resetSaver();
 }
 
 export async function giveConsent() {

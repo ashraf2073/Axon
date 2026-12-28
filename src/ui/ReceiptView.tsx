@@ -19,11 +19,25 @@ const STRONG: TextStyle = { ...MONO, fontWeight: 'bold' };
  * A receipt drawn like one from a till printer. It saves itself to the phone as soon as it shows.
  * `onBusy` lets a screen with a log-out countdown wait while the person picks a folder.
  */
-export function ReceiptView({ receipt: r, onBusy }: { receipt: Receipt; onBusy?: (busy: boolean) => void }) {
+export function ReceiptView({
+  receipt: r,
+  onBusy,
+  onSaved,
+}: {
+  receipt: Receipt;
+  onBusy?: (busy: boolean) => void;
+  /** Told each time this receipt is safely on the phone. */
+  onSaved?: (status: Receipt['status']) => void;
+}) {
   const [saved, setSaved] = useState<{ app: boolean; folder: boolean } | null>(null);
   useEffect(() => {
     let on = true;
-    void autoSaveReceipt(r).then((s) => on && setSaved(s));
+    setSaved(null);
+    void autoSaveReceipt(r).then((s) => {
+      if (!on) return;
+      setSaved(s);
+      if (s.app) onSaved?.(r.status);
+    });
     return () => {
       on = false;
     };
@@ -33,7 +47,9 @@ export function ReceiptView({ receipt: r, onBusy }: { receipt: Receipt; onBusy?:
     onBusy?.(true);
     try {
       if (await chooseFolder()) {
-        setSaved(await autoSaveReceipt(r));
+        const now = await autoSaveReceipt(r);
+        setSaved(now);
+        if (now.app) onSaved?.(r.status);
         toast.success('Saved. New receipts will be saved there by themselves.');
       }
     } catch (e) {

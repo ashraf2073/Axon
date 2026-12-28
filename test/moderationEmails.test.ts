@@ -29,7 +29,7 @@ test('a ban and a suspension tell the person about the 30 days, a restriction do
   const r = buildModerationEmail('restrict', { ...ctx, action: 'restrict', endsAt: null });
   expect(r.subject).toBe('Your AXON account is restricted');
   expect(r.text).not.toMatch(/30 days/);
-  expect(r.text).toMatch(/look around/);
+  expect(r.text).toMatch(/only see this notice, download your data and ask for a review/);
   const b = buildModerationEmail('ban', { ...ctx, action: 'ban', endsAt: null });
   expect(b.subject).toBe('Your AXON account is banned');
   expect(b.text).toMatch(/until the Axon group lifts the ban/);

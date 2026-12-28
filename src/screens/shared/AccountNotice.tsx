@@ -1,13 +1,10 @@
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { requestReview } from '../../api/moderation';
 import { CONTACT } from '../../config';
 import { friendly } from '../../lib/errors';
 import { formatDateTime } from '../../lib/format';
-import { openLink } from '../../lib/links';
 import { toast } from '../../lib/toast';
-import type { RootParams } from '../../nav/types';
 import { mainSanction, useStanding } from '../../state/standing';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
@@ -18,19 +15,20 @@ import { DownloadData } from '../../ui/DownloadData';
 import { Input } from '../../ui/Input';
 import { Card } from '../../ui/Layout';
 import { Logo } from '../../ui/Logo';
-import { Header, Screen } from '../../ui/Screen';
+import { Screen } from '../../ui/Screen';
 import { Text } from '../../ui/Text';
 
 const TITLE = { ban: 'Your account is banned', suspend: 'Your account is suspended', restrict: 'Your account is restricted' } as const;
 const WHAT = {
   ban: 'You cannot use AXON with this account. This stays until the AXON team lifts it.',
   suspend: 'You cannot use AXON with this account for now. It opens again by itself on the date below.',
-  restrict: 'You can look around, but you cannot place orders, send messages, rate a business or change your business data.',
+  restrict: 'You cannot use AXON with this account for now. You can still download your data and ask for a review.',
 } as const;
 
-/** The reason, how long it lasts, and the request for a review. Used by the full screen and the restricted page. */
+/** The reason, how long it lasts, and the request for a review. */
 function Notice_({ s }: { s: MySanction }) {
   const refresh = useStanding((st) => st.refresh);
+  const uid = useSession((st) => st.profile?.id);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +41,7 @@ function Notice_({ s }: { s: MySanction }) {
       await requestReview(s.id, text.trim());
       setText('');
       toast.success('Request sent. We will answer here.');
-      await refresh();
+      await refresh(uid);
     } catch (e) {
       setError(friendly(e));
     } finally {
@@ -110,24 +108,19 @@ function Notice_({ s }: { s: MySanction }) {
   );
 }
 
-function Notices({ restrictedOnly }: { restrictedOnly?: boolean }) {
-  const list = useStanding((s) => s.sanctions);
-  const main = mainSanction(list);
-  const shown = restrictedOnly ? list : main ? [main] : [];
-  return (
-    <>
-      {shown.map((s) => (
-        <Notice_ key={s.id} s={s} />
-      ))}
-    </>
-  );
-}
+const HEADLINE = { good: 'Account notice', banned: 'Account banned', suspended: 'Account suspended', restricted: 'Account restricted' } as const;
 
-/** A suspended or banned person sees only this, until the action ends or is lifted. */
+/**
+ * A banned, suspended or restricted person sees only this, until the action ends or is lifted:
+ * the reason, a request for a review and a copy of their data. There is no way into the rest of the app.
+ */
 export function AccountNoticeGate() {
   const signOut = useSession((s) => s.signOut);
+  const uid = useSession((s) => s.profile?.id);
   const refresh = useStanding((s) => s.refresh);
   const standing = useStanding((s) => s.standing);
+  const list = useStanding((s) => s.sanctions);
+  const main = mainSanction(list);
   const [checking, setChecking] = useState(false);
   return (
     <Screen>
@@ -135,9 +128,9 @@ export function AccountNoticeGate() {
         <Logo size={64} />
       </View>
       <Text v="h1" center style={{ marginBottom: 12 }}>
-        {standing === 'banned' ? 'Account banned' : 'Account suspended'}
+        {HEADLINE[standing]}
       </Text>
-      <Notices />
+      {main ? <Notice_ key={main.id} s={main} /> : null}
       <DownloadData />
       <Button
         title="Check again"
@@ -146,26 +139,14 @@ export function AccountNoticeGate() {
         loading={checking}
         onPress={async () => {
           setChecking(true);
-          await refresh();
+          await refresh(uid);
           setChecking(false);
         }}
       />
       <View style={{ height: 8 }} />
-      <Button title="Contact us" variant="ghost" icon="mail" onPress={() => void openLink(`mailto:${CONTACT.email}`)} />
       <Button title="Log out" variant="ghost" icon="log-out" onPress={() => void signOut()} />
-    </Screen>
-  );
-}
-
-/** The page a restricted person opens from the banner. */
-export function AccountNoticeScreen(_: NativeStackScreenProps<RootParams, 'AccountNotice'>) {
-  return (
-    <Screen>
-      <Header title="Account notice" />
-      <Notices restrictedOnly />
-      <DownloadData />
-      <Text v="small" style={{ marginTop: 4 }}>
-        {CONTACT.email}
+      <Text v="small" center selectable style={{ marginTop: 8 }}>
+        Questions: {CONTACT.email}
       </Text>
     </Screen>
   );

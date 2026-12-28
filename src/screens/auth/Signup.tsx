@@ -145,6 +145,11 @@ export function SignupScreen({ navigation, route }: Props) {
         </Text>
       ) : null}
 
+      <Notice tone="info" icon="mail">
+        <Text v="body" color={colors.text}>
+          We email you a code to confirm your account. If you do not see it, check your spam folder and mark it as not spam.
+        </Text>
+      </Notice>
       <Button title="Create account" onPress={submit} loading={busy} />
       <SocialSignIn role={role} />
       <Pressable onPress={() => navigation.replace('Login', { role })} hitSlop={8} style={{ alignSelf: 'center', marginTop: 16 }}>

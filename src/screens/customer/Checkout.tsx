@@ -12,6 +12,7 @@ import type { RootParams } from '../../nav/types';
 import { useBiz } from '../../state/biz';
 import { cartTotal, useCart } from '../../state/cart';
 import { useSession } from '../../state/session';
+import { useVisit } from '../../state/visit';
 import { colors, radius, tint } from '../../theme';
 import type { Fulfilment, PayMethod } from '../../types';
 import { Button } from '../../ui/Button';
@@ -87,7 +88,7 @@ export function CheckoutScreen({ navigation }: Props) {
       });
       clear();
       bump();
-      navigation.replace('OrderDone', {
+      const done = {
         code: order.code,
         total: Number(order.total),
         currency: order.currency,
@@ -97,7 +98,10 @@ export function CheckoutScreen({ navigation }: Props) {
         deliveryFee: Number(order.delivery_fee) || 0,
         storeId: order.store_id,
         orderId: order.id,
-      });
+      };
+      // in the shop: remembered on the phone until the shop confirms the payment
+      if (walkin && profile) await useVisit.getState().start(profile.id, done);
+      navigation.replace('OrderDone', done);
     } catch (e) {
       setError(friendly(e));
     } finally {

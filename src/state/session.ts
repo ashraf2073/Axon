@@ -12,6 +12,7 @@ import type { Profile, Role, Store } from '../types';
 import { useCart } from './cart';
 import { useChatBadge } from './chat';
 import { useStanding } from './standing';
+import { useVisit } from './visit';
 import { useNet } from './net';
 import { useWishlist } from './wishlist';
 
@@ -206,7 +207,8 @@ export const useSession = create<SessionState>((set, get) => {
           const [stores, saved] = await Promise.all([
             profile.role === 'owner' ? listMyStores(uid) : Promise.resolve([] as Store[]),
             AsyncStorage.getItem(activeKey(uid)).catch(() => null),
-            useStanding.getState().refresh(),
+            useStanding.getState().refresh(uid),
+            useVisit.getState().load(uid),
           ]);
           const active = stores.find((s) => s.id === saved)?.id ?? stores[0]?.id ?? null;
           useNet.getState().reportSuccess();
@@ -226,6 +228,9 @@ export const useSession = create<SessionState>((set, get) => {
             useNet.getState().reportFailure();
             const snap = await readSnapshot();
             if (snap && snap.uid === uid) {
+              // a locked account stays locked, and a payment still owed is still owed, without a connection
+              await useStanding.getState().restore(uid);
+              await useVisit.getState().load(uid);
               set({
                 profile: snap.profile,
                 stores: snap.stores,
@@ -312,6 +317,7 @@ export const useSession = create<SessionState>((set, get) => {
       useWishlist.getState().clear();
       useChatBadge.getState().clear();
       useStanding.getState().clear();
+      useVisit.getState().clear();
       void AsyncStorage.removeItem(SNAPSHOT_KEY).catch(() => undefined);
       if (uid) void clearCache(uid);
       set({

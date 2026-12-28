@@ -4,7 +4,7 @@ import type { Receipt } from '../types';
 import { barcodeSvg, qrSvg, receiptQr, spacedCode } from './codes';
 import { payLabel } from './content';
 import { escapeHtml as e } from './exportData';
-import { htmlToPdf, keepInApp, writeToFolder, type FileData } from './files';
+import { hasFolder, htmlToPdf, keepInApp, writeToFolder, type FileData } from './files';
 import { formatDateTime, money, num } from './format';
 
 export const STATUS_WORDS = { paid: 'PAID', pending: 'PAYMENT PENDING', cancelled: 'CANCELLED' } as const;
@@ -81,24 +81,41 @@ export async function receiptFile(r: Receipt): Promise<FileData> {
 
 const DONE_KEY = 'axon.receipts.saved.v1';
 
+const saving = new Map<string, Promise<{ app: boolean; folder: boolean }>>();
+
 /**
  * Saves a receipt on the phone by itself: always inside AXON, and into the person's chosen folder
  * when there is one. Each state of a receipt (pending, paid) is saved once.
  */
-export async function autoSaveReceipt(r: Receipt): Promise<{ app: boolean; folder: boolean }> {
+export function autoSaveReceipt(r: Receipt): Promise<{ app: boolean; folder: boolean }> {
   const key = `${r.code}-${r.status}`;
-  const done = JSON.parse((await AsyncStorage.getItem(DONE_KEY).catch(() => null)) ?? '{}') as Record<string, { folder: boolean }>;
-  if (done[key]?.folder) return { app: true, folder: true };
+  // the receipt screen and the background saver may ask at the same moment: one file, not two
+  let job = saving.get(key);
+  if (!job) {
+    job = saveOnce(r, key).finally(() => saving.delete(key));
+    saving.set(key, job);
+  }
+  return job;
+}
+
+async function saveOnce(r: Receipt, key: string): Promise<{ app: boolean; folder: boolean }> {
   try {
+    const done = await savedList();
+    const before = done[key];
+    if (before && (before.folder || !(await hasFolder()))) return { app: true, folder: before.folder };
     const file = await receiptFile(r);
     await keepInApp(file);
     const folder = await writeToFolder(file);
-    done[key] = { folder };
-    await AsyncStorage.setItem(DONE_KEY, JSON.stringify(done));
+    // read again: another receipt may have been saved meanwhile
+    await AsyncStorage.setItem(DONE_KEY, JSON.stringify({ ...(await savedList()), [key]: { folder } }));
     return { app: true, folder };
   } catch {
     return { app: false, folder: false };
   }
+}
+
+async function savedList(): Promise<Record<string, { folder: boolean }>> {
+  return JSON.parse((await AsyncStorage.getItem(DONE_KEY).catch(() => null)) ?? '{}');
 }
 
 const cacheKey = (id: string) => `axon.receipt.${id}`;

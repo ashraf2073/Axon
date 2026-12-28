@@ -2,6 +2,7 @@ jest.mock('../src/config', () => ({ ...jest.requireActual('../src/config'), IS_C
 
 import { fireEvent } from '@testing-library/react-native';
 import { Alert } from 'react-native';
+import { standingTiming } from '../src/nav/RootNavigator';
 import { backend, nextId, seedWorld, type FakeSanction } from './fakeBackend';
 import { giveConsent, loginAs, openApp, resetAll, screen, SLOW, waitFor } from './harness';
 import { chatApi, customerApi, moderationApi, reviewsApi } from './mockApi';
@@ -79,15 +80,18 @@ async function unlockAdmin() {
 
 // ------------------------------------------------------------------ restricted
 
-test('a restricted customer sees a banner, reads the reason, and asks for a review', async () => {
+test('a restricted customer is locked out: only the reason, their data and the request for a review', async () => {
   const w = seedWorld();
   sanction(w.customer.id, 'restrict', { reason: 'Rude messages to a shop' });
   await openAs(w.customer.id);
 
-  await fireEvent.press(await screen.findByLabelText('Account restricted. Open the notice', {}, SLOW));
-  await screen.findByText('Account notice', {}, SLOW);
+  await screen.findByText('Account restricted', {}, SLOW);
   expect(screen.getByLabelText('Reason for this action')).toHaveTextContent('Rude messages to a shop');
-  expect(screen.getByText(/You can look around, but you cannot place orders/)).toBeTruthy();
+  expect(screen.getByText('Download as PDF')).toBeTruthy();
+  expect(screen.getByText('Log out')).toBeTruthy();
+  // nothing of the app is there to look around in
+  expect(screen.queryByText('Mama Njeri Farm')).toBeNull();
+  for (const tab of ['Shop', 'Cart', 'Orders', 'Me']) expect(screen.queryByText(tab)).toBeNull();
 
   // the button waits for a few real words
   await type('Ask for a review', 'Sorry');
@@ -101,7 +105,22 @@ test('a restricted customer sees a banner, reads the reason, and asks for a revi
   expect(screen.queryByLabelText('Ask for a review')).toBeNull();
 });
 
-test('a restricted account can look around but every change is refused with the reason', async () => {
+test('a restriction applied while the app is open locks it, and lifting it opens it again', async () => {
+  standingTiming.ms = 100;
+  const w = seedWorld();
+  await openAs(w.customer.id);
+  await screen.findByText('Mama Njeri Farm', {}, SLOW);
+
+  const s = sanction(w.customer.id, 'restrict');
+  await screen.findByText('Account restricted', {}, SLOW);
+  expect(screen.queryByText('Mama Njeri Farm')).toBeNull();
+
+  s.lifted_at = new Date().toISOString();
+  await screen.findByText('Mama Njeri Farm', {}, SLOW);
+  standingTiming.ms = 30000;
+});
+
+test('the server refuses every change from a restricted account, with the reason', async () => {
   const w = seedWorld();
   as(w.customer.id);
   sanction(w.customer.id, 'restrict');
@@ -175,7 +194,7 @@ test('a banned business owner sees the ban with no end date, and can log out', a
   await screen.findByText('Account banned', {}, SLOW);
   expect(screen.getByLabelText('Reason for this action')).toHaveTextContent('Took payment and sent nothing');
   expect(screen.getByText(/No end date/)).toBeTruthy();
-  expect(screen.getByText('Contact us')).toBeTruthy();
+  expect(screen.getByText(/^Questions:/)).toBeTruthy();
 
   await fireEvent.press(screen.getByText('Log out'));
   await screen.findByText('How will you use AXON?', {}, SLOW);

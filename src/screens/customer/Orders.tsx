@@ -23,7 +23,6 @@ import { ProductImage } from '../../ui/Product';
 import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
-import { RestrictedNotice } from '../../ui/RestrictedNotice';
 import { RateSheet } from '../../ui/RateSheet';
 import { StarRow } from '../../ui/Stars';
 
@@ -80,7 +79,6 @@ export function OrdersScreen() {
 
   return (
     <Screen bottom={false} onRefresh={q.refresh} refreshing={q.refreshing}>
-      <RestrictedNotice />
       <View style={{ marginTop: 10, marginBottom: 14 }}>
         <Text v="h1">My orders</Text>
         <Text v="small">Updates appear here as the store works on them</Text>

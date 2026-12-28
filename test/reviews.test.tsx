@@ -2,13 +2,15 @@ jest.mock('../src/config', () => ({ ...jest.requireActual('../src/config'), IS_C
 
 import { fireEvent } from '@testing-library/react-native';
 import { autoLogout } from '../src/lib/autoLogout';
+import { receiptTiming } from '../src/screens/customer/OrderDone';
 import { addAccount, backend, nextId, seedWorld } from './fakeBackend';
 import { giveConsent, loginAs, openApp, pause, resetAll, screen, SLOW, waitFor } from './harness';
 import { customerApi, reviewsApi } from './mockApi';
 
 beforeEach(resetAll);
 afterEach(() => {
-  autoLogout.seconds = 12;
+  autoLogout.seconds = 60;
+  receiptTiming.ms = 4000;
 });
 
 type World = ReturnType<typeof seedWorld>;
@@ -256,6 +258,7 @@ test('the stars must be 1 to 5, and the comment short', async () => {
 
 test('a person in the shop rates right after ordering, and the logout countdown waits for them', async () => {
   autoLogout.seconds = 2;
+  receiptTiming.ms = 100;
   seedWorld();
   const byLabel = (label: string) => screen.findByLabelText(label, {}, SLOW);
   await giveConsent();
@@ -289,10 +292,14 @@ test('a person in the shop rates right after ordering, and the logout countdown 
   expect(backend.reviews[0]).toMatchObject({ rating: 5, comment: 'Quick and friendly', order_id: backend.orders[0].id });
   expect(backend.orders[0].in_shop).toBe(true);
 
-  // done: the countdown carries on and they are logged out
+  // done, but the shop has not confirmed the money yet: still logged in
+  await pause(2600);
+  expect(backend.session).not.toBeNull();
+  backend.orders[0].payment_status = 'approved';
+  // now the countdown runs and they are logged out
   await screen.findByText('How will you use AXON?', {}, SLOW);
   expect(backend.session).toBeNull();
-});
+}, 60000);
 
 // ------------------------------------------------------- hiding a review (admin)
 

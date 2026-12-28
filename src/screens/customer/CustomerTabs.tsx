@@ -7,7 +7,9 @@ import type { CustomerTabParams } from '../../nav/types';
 import { useCart } from '../../state/cart';
 import { useCustomerOrdersRealtime } from '../../state/realtime';
 import { useReviews } from '../../state/reviews';
+import { useReceiptSaver } from '../../state/receiptSaver';
 import { useSession } from '../../state/session';
+import { useVisit } from '../../state/visit';
 import { colors, fonts, fs } from '../../theme';
 import { Icon, type IconName } from '../../ui/Icon';
 import { RateSheet } from '../../ui/RateSheet';
@@ -85,8 +87,15 @@ export function CustomerTabs() {
     nav.navigate('Storefront', { storeId: entryStoreId });
   }, [entryStoreId, clearEntryStore, nav]);
 
+  // the app was closed while a person in the shop still had to pay: back to the waiting screen
+  useEffect(() => {
+    const { order } = useVisit.getState();
+    if (order) nav.navigate('OrderDone', order);
+  }, [nav]);
+
   const cartCount = useCart((s) => s.items.length);
   useCustomerOrdersRealtime(uid);
+  useReceiptSaver(uid);
 
   return (
     <>

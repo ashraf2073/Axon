@@ -20,10 +20,10 @@ Stack: Expo SDK 58 (React Native 0.88, TypeScript) and Supabase (Postgres, Auth,
    GitHub secret `ADMIN_PASSCODE` (8 to 64 characters), then run Actions, "Set admin passcode". Only a hash reaches the
    database. Until you do, nobody can open the admin panel. Running the file again never changes the passcode.
    Pasting from a phone: the SQL Editor takes at most 20,000 characters per paste and `schema.sql` is longer. Use the
-   small files in `supabase/parts` instead (`part-1-of-20.sql` to `part-20-of-20.sql`): paste and Run each one, in order,
+   small files in `supabase/parts` instead (`part-1-of-23.sql` to `part-23-of-23.sql`): paste and Run each one, in order,
    in a new query. Together they are exactly `schema.sql`. After changing `schema.sql`, run `node scripts/split-schema.mjs`.
    If an older AXON schema was already run on your project, run only the files in `supabase/upgrade`
-   (`v3-part-1-of-12.sql` to `v3-part-12-of-12.sql`), in order. Every file is safe to run again.
+   (`v3-part-1-of-15.sql` to `v3-part-15-of-15.sql`), in order. Every file is safe to run again.
 3. In Supabase, open SQL Editor, New query, paste the whole file, press Run. It is safe to run again after updates.
 4. Authentication, Providers, Email: "Confirm email" can be on or off. The app works either way. When it is on, a new
    person is asked for a code from the email right after signing up (see step 5).
@@ -230,8 +230,8 @@ Run the files in `supabase/upgrade` (or all of `supabase/parts` on a new project
 unlock it; "Accounts" has the review requests, a search, and the actions in force.
 
 * **Three actions, always with a reason the person reads.**
-  * Restrict: the person can sign in and look around but cannot order, message, rate or change anything. A restricted
-    business stays listed and takes no new orders.
+  * Restrict: locked out until you lift it (or for the days chosen): the person sees only the reason, their data download
+    and the review request. A restricted business stays listed and takes no new orders.
   * Suspend: closed for the days you choose (1 to 365), then it opens by itself. A suspended business is hidden from
     customers.
   * Ban: closed until you lift it. A banned business is hidden from customers.
@@ -286,8 +286,8 @@ Redeploy the functions (Actions, "Deploy functions": `axon-verify` and `axon-wal
 3. Actions, "Build Android APK", and install it over the old one.
 
 * **Receipts.** Every order and sale has a receipt with a unique authentication ID, a barcode and a QR code. It is
-  saved on the phone by itself; "Save to my phone files" picks a folder once. A cash customer in the shop stays
-  signed in until the shop confirms the payment.
+  saved on the phone by itself; "Save to my phone files" picks a folder once. A customer in the shop stays signed
+  in until the shop confirms the payment and the paid receipt is saved (see section 12).
 * **Gate check.** "Security check" on the first screen (or More, "Check a receipt") scans a receipt and shows whether it
   is genuine and paid. "Let them pass" needs the gate PIN the owner sets on that screen, and works once per receipt.
 * **Scanning.** Customers scan items into the basket. Owners scan to add stock, and can give an item a new barcode and
@@ -297,6 +297,21 @@ Redeploy the functions (Actions, "Deploy functions": `axon-verify` and `axon-wal
   or suspended business leaves out its customers' phone numbers, addresses and order notes.
 * **Email errors.** The admin now sees why an email did not go. "Deploy functions" also sends a test email to your own
   Gmail address and fails with the reason if Gmail refuses.
+
+## 12. Locked restricted accounts, in-shop log out, account emails
+
+1. Supabase, SQL Editor: run the three files in `supabase/upgrade-v7`, in order, again (safe to repeat).
+2. Upload `.github/workflows/account-emails.yml` by hand if it is not there.
+3. Actions, "Deploy functions", then "Send account emails" once, then "Build Android APK".
+
+* A restricted account is locked like a suspended or banned one. An action taken while the app is open locks it
+  within about 30 seconds.
+* Only people who joined in a shop are logged out by AXON: never before the shop confirms the payment (cash, M-Pesa
+  or card) and the paid receipt is saved, and then after 60 seconds. Closing the app keeps the wait.
+* Online customers are never logged out. Their receipt saves itself when placed and again when paid.
+* "Send account emails" runs every hour and mails what is owed: an action that ran out by itself, an automatic ban
+  (once the address is confirmed) and any email that failed. GitHub may pause scheduled workflows in a repository
+  with no activity for 60 days; "Run workflow" turns it back on.
 
 ## Known limits
 

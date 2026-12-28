@@ -132,6 +132,12 @@ export async function listMyOrders(userId: string): Promise<Order[]> {
   return (check(res) ?? []) as Order[];
 }
 
+/** Where one order stands. The waiting screen in the shop asks this until the payment is confirmed. */
+export async function getOrderState(id: string): Promise<Pick<Order, 'status' | 'payment_status'>> {
+  const res = await supabase.from('axon_orders').select('status, payment_status').eq('id', id).single();
+  return check(res) as Pick<Order, 'status' | 'payment_status'>;
+}
+
 export async function cancelMyOrder(id: string): Promise<void> {
   const res = await supabase.rpc('axon_set_order_status', { p_order: id, p_status: 'cancelled' });
   check(res);

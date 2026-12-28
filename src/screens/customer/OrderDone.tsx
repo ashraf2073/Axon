@@ -2,14 +2,17 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, View } from 'react-native';
-import { autoLogout, autoLogoutHeld, holdAutoLogout, setCashWaiting } from '../../lib/autoLogout';
+import { getOrderState } from '../../api/customer';
+import { autoLogout, autoLogoutHeld, holdAutoLogout } from '../../lib/autoLogout';
+import { friendly } from '../../lib/errors';
 import { loadReceipt } from '../../lib/receipt';
 import { payLabel } from '../../lib/content';
 import { money } from '../../lib/format';
 import { enablePush } from '../../lib/push';
-import type { Receipt } from '../../types';
+import type { Order, Receipt } from '../../types';
 import type { RootParams } from '../../nav/types';
 import { useSession } from '../../state/session';
+import { useVisit } from '../../state/visit';
 import { colors, tint } from '../../theme';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Fields';
@@ -22,7 +25,7 @@ import { Text } from '../../ui/Text';
 
 type Props = NativeStackScreenProps<RootParams, 'OrderDone'>;
 
-/** How often the waiting screen asks whether the payment is in, in milliseconds. */
+/** How often this screen asks whether the payment is in, in milliseconds. */
 export const receiptTiming = { ms: 4000 };
 
 export function OrderDoneScreen({ route, navigation }: Props) {
@@ -37,36 +40,60 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   const [rated, setRated] = useState<'no' | 'sent' | 'skipped'>('no');
   const release = useRef<(() => void) | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [receiptProblem, setReceiptProblem] = useState<string | null>(null);
+  const [state, setState] = useState<Pick<Order, 'status' | 'payment_status'> | null>(null);
+  const [kept, setKept] = useState(false);
+  const [again, setAgain] = useState(0);
   const picking = useRef<(() => void) | null>(null);
-  // cash in the shop: no countdown until the shop has the money and the receipt says so
-  const waitingCash = walkin && payMethod === 'cash' && !!orderId && receipt?.status !== 'paid' && receipt?.status !== 'cancelled';
-  const settled = receipt?.status === 'paid' || receipt?.status === 'cancelled';
+  const paid = state?.payment_status === 'approved';
+  const cancelled = state?.status === 'cancelled';
+  const wanted: Receipt['status'] = cancelled ? 'cancelled' : paid ? 'paid' : 'pending';
+  const current = receipt?.status === wanted;
+  // in the shop, whatever the way of paying: no countdown until the shop confirms the money and the
+  // paid receipt is on the phone. A cancelled order owes nothing.
+  const waiting = walkin && !!orderId && !cancelled && !(paid && kept);
 
   useEffect(() => {
-    if (!orderId || settled) return;
+    if (!orderId || paid || cancelled) return;
+    let on = true;
+    const ask = () =>
+      void getOrderState(orderId)
+        .then((o) => on && setState(o))
+        .catch(() => undefined);
+    ask();
+    const t = setInterval(ask, receiptTiming.ms);
+    return () => {
+      on = false;
+      clearInterval(t);
+    };
+  }, [orderId, paid, cancelled]);
+
+  useEffect(() => {
+    if (!orderId || current) return;
     let on = true;
     const load = () =>
       void loadReceipt({ orderId })
-        .then((r) => on && setReceipt(r))
-        .catch(() => undefined);
+        .then((r) => {
+          if (!on) return;
+          setReceipt(r);
+          setReceiptProblem(null);
+        })
+        .catch((e) => on && setReceiptProblem(friendly(e)));
     load();
     const t = setInterval(load, receiptTiming.ms);
     return () => {
       on = false;
       clearInterval(t);
     };
-  }, [orderId, settled]);
+  }, [orderId, current, wanted, again]);
 
   useEffect(() => {
-    setCashWaiting(waitingCash);
-  }, [waitingCash]);
-  useEffect(
-    () => () => {
-      setCashWaiting(false);
-      picking.current?.();
-    },
-    [],
-  );
+    if (walkin && !waiting) useVisit.getState().settle();
+  }, [walkin, waiting]);
+  useEffect(() => () => picking.current?.(), []);
+  const onSaved = useCallback((status: Receipt['status']) => {
+    if (status === 'paid') setKept(true);
+  }, []);
   const onPicking = (busy: boolean) => {
     picking.current?.();
     picking.current = busy ? holdAutoLogout() : null;
@@ -96,7 +123,7 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   }, [signOut]);
 
   useEffect(() => {
-    if (!walkin || waitingCash) return;
+    if (!walkin || waiting) return;
     if (left <= 0) {
       logOut();
       return;
@@ -104,7 +131,7 @@ export function OrderDoneScreen({ route, navigation }: Props) {
     // the countdown waits while the person is in the chat with the shop
     const t = setTimeout(() => (autoLogoutHeld() ? setTick((n) => n + 1) : setLeft((n) => n - 1)), 1000);
     return () => clearTimeout(t);
-  }, [walkin, waitingCash, left, tick, logOut]);
+  }, [walkin, waiting, left, tick, logOut]);
 
   // an online customer is asked, once, to allow notifications so the shop's replies reach them
   useEffect(() => {
@@ -132,8 +159,11 @@ export function OrderDoneScreen({ route, navigation }: Props) {
           Submitted
         </Text>
         <Text v="body" center style={{ marginTop: 6, maxWidth: 320 }}>
-          {storeName} has your order. Your payment by {payLabel(payMethod)} is now waiting for the store to approve it. The store will
-          reply in the chat, where you can pay and tell them when you have.
+          {cancelled
+            ? `${storeName} cancelled this order. Nothing is owed for it.`
+            : paid
+              ? `${storeName} confirmed your payment by ${payLabel(payMethod)}. Your receipt is below.`
+              : `${storeName} has your order. Your payment by ${payLabel(payMethod)} is now waiting for the store to approve it. The store will reply in the chat, where you can pay and tell them when you have.`}
         </Text>
       </View>
 
@@ -150,7 +180,9 @@ export function OrderDoneScreen({ route, navigation }: Props) {
         </Row>
         <Row justify="space-between" style={{ marginBottom: 8 }}>
           <Text v="body">Payment</Text>
-          <Text v="bodyMed">{payLabel(payMethod)}, awaiting approval</Text>
+          <Text v="bodyMed">
+            {payLabel(payMethod)}, {cancelled ? 'cancelled' : paid ? 'confirmed' : 'awaiting approval'}
+          </Text>
         </Row>
         <Row justify="space-between" style={{ marginBottom: 8 }}>
           <Text v="body">{fulfilment === 'delivery' ? 'Delivery' : 'Collection'}</Text>
@@ -159,7 +191,7 @@ export function OrderDoneScreen({ route, navigation }: Props) {
           </Text>
         </Row>
         <Row justify="space-between">
-          <Text v="body">Total to pay</Text>
+          <Text v="body">{paid ? 'Total paid' : 'Total to pay'}</Text>
           <Text v="numSm" color={colors.pinkLight}>
             {money(total, currency)}
           </Text>
@@ -188,7 +220,15 @@ export function OrderDoneScreen({ route, navigation }: Props) {
         </Text>
       ) : null}
 
-      {receipt ? <ReceiptView receipt={receipt} onBusy={onPicking} /> : null}
+      {receipt ? <ReceiptView receipt={receipt} onBusy={onPicking} onSaved={onSaved} /> : null}
+      {receiptProblem && !current ? (
+        <Notice tone="warn">
+          <Text v="body" color={colors.text}>
+            The receipt could not be made yet: {receiptProblem}
+          </Text>
+          <Button title="Try the receipt again" icon="refresh-cw" variant="outline" size="sm" onPress={() => setAgain((n) => n + 1)} />
+        </Notice>
+      ) : null}
 
       {storeId ? (
         <Button title="Open the chat to pay" icon="message-circle" onPress={openChat} style={{ marginBottom: 12 }} />
@@ -200,9 +240,13 @@ export function OrderDoneScreen({ route, navigation }: Props) {
             <Text v="body" color={colors.text}>
               {leaving
                 ? 'Logging you out.'
-                : waitingCash
-                  ? `Pay ${money(total, currency)} in cash at the counter. You stay logged in until ${storeName} confirms it, then your receipt is saved.`
-                : `Write down your order number. For your safety you will be logged out in ${left} seconds, so nobody else can use your account on this phone.`}
+                : waiting
+                  ? paid
+                    ? 'Payment confirmed. Saving your receipt. You stay logged in until it is saved.'
+                    : payMethod === 'cash'
+                      ? `Pay ${money(total, currency)} in cash at the counter. You stay logged in until ${storeName} confirms it, then your receipt is saved.`
+                      : `Pay ${money(total, currency)} by ${payLabel(payMethod)}. You stay logged in until ${storeName} confirms it, then your receipt is saved.`
+                  : `${cancelled ? 'This order was cancelled.' : 'Show your receipt at the exit.'} For your safety you will be logged out in ${left} seconds, so nobody else can use your account on this phone.`}
             </Text>
           </Notice>
           <Text v="small" center color={colors.muted} style={{ marginBottom: 12 }}>

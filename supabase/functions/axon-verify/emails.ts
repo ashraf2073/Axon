@@ -338,7 +338,7 @@ export function buildModerationEmail(kind: ModerationKind, ctx: ModerationContex
   // the action itself
   const what =
     kind === 'restrict'
-      ? 'You can still sign in and look around, but you cannot place orders, send messages, rate a business or change your business data. A restricted business stays listed and takes no new orders.'
+      ? 'You cannot use AXON with this account for now. When you open the app you can only see this notice, download your data and ask for a review. A restricted business stays listed and takes no new orders.'
       : kind === 'suspend'
         ? `Your account is closed${ends ? ` until ${ends}` : ' for a while'}, then it opens again by itself. If you run a business, it is hidden from customers until then.`
         : 'Your account is closed until the Axon group lifts the ban. If you run a business, it is hidden from customers.';

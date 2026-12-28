@@ -29,7 +29,8 @@ async function done(code: string, ev: ModerationMailEvent, message: string) {
 
 /**
  * Ban, suspend and restrict accounts, and answer the requests for a review.
- * restrict = look around but change nothing, suspend = closed for some days, ban = closed until lifted.
+ * All three lock the person out of the app. restrict = until lifted or for some days, suspend = closed
+ * for some days, ban = closed until lifted.
  */
 export function AdminAccounts({
   code,
@@ -400,7 +401,7 @@ function ActionSheet({
       <Notice tone={kind === 'ban' ? 'bad' : 'warn'}>
         <Text v="body" color={colors.text}>
           {kind === 'restrict'
-            ? 'They can sign in and look around, but cannot order, message, rate or change anything. Their business stays listed but takes no new orders.'
+            ? 'They are locked out: they only see why, can download their data and can ask for a review. Their business stays listed but takes no new orders.'
             : kind === 'suspend'
               ? 'Their account is closed for the days you choose, then opens by itself. Their business is hidden from customers meanwhile.'
               : 'Their account is closed until you lift it. Their business is hidden from customers.'}

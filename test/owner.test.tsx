@@ -39,7 +39,11 @@ test('selling an item lowers its stock and raises revenue and profit', async () 
   expect(backend.sales[0].total).toBe(260);
   expect(backend.products.find((p) => p.id === w.milk.id)!.stock).toBe(38);
 
-  await fireEvent.press(screen.getByText('Home'));
+  // the receipt comes out straight away
+  await screen.findByText('PAID', {}, SLOW);
+  await fireEvent.press(screen.getByLabelText('Go back'));
+
+  await fireEvent.press(await screen.findByText('Home', {}, SLOW));
   await waitFor(() => expect(screen.getAllByText('KSh 260').length).toBeGreaterThan(0), SLOW);
 });
 

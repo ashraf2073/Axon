@@ -63,7 +63,7 @@ const ownerVisible = (ownerId: string) => !liveSanctions(ownerId).some((s) => s.
 /** Every change a person makes is stopped when their account is under any action. */
 function guardWrite() {
   const st = standingOf(uid());
-  if (st === 'restricted') throw new AppError('Your account is restricted, so you cannot make changes right now. You can still look around and ask for a review.');
+  if (st === 'restricted') throw new AppError('Your account is restricted. You can only download your data and ask for a review.');
   if (st === 'suspended') throw new AppError('Your account is suspended. You can ask for a review.');
   if (st === 'banned') throw new AppError('Your account is banned. You can ask for a review.');
 }
@@ -1144,6 +1144,10 @@ export const customerApi: typeof CustomerReal = guard({
       .filter((o) => o.customer_id === userId)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((o) => ({ ...o, store: storeBrief(o.store_id) })),
+  getOrderState: async (id) => {
+    const o = need(backend.orders.find((x) => x.id === id && x.customer_id === uid()), 'Order not found');
+    return { status: o.status, payment_status: o.payment_status };
+  },
   cancelMyOrder: async (id) => {
     const o = need(backend.orders.find((x) => x.id === id && x.customer_id === uid()), 'Order not found');
     if (o.status !== 'placed') throw new AppError('You can only cancel an order the store has not accepted yet');

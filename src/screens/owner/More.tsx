@@ -8,7 +8,6 @@ import { colors } from '../../theme';
 import { MenuRow } from '../../ui/Fields';
 import { SectionTitle } from '../../ui/Layout';
 import { Header, Screen } from '../../ui/Screen';
-import { RestrictedNotice } from '../../ui/RestrictedNotice';
 
 type Props = NativeStackScreenProps<RootParams, 'More'>;
 
@@ -22,7 +21,6 @@ export function MoreScreen({ navigation }: Props) {
   return (
     <Screen>
       <Header title="More" />
-      <RestrictedNotice />
       <MenuRow
         icon="briefcase"
         label="Your businesses"

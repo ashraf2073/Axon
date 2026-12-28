@@ -2,6 +2,7 @@ jest.mock('../src/config', () => ({ ...jest.requireActual('../src/config'), IS_C
 
 import { fireEvent } from '@testing-library/react-native';
 import { autoLogout } from '../src/lib/autoLogout';
+import { receiptTiming } from '../src/screens/customer/OrderDone';
 import { useCart } from '../src/state/cart';
 import { backend, seedWorld } from './fakeBackend';
 import { giveConsent, loginAs, openApp, resetAll, screen, SLOW, waitFor } from './harness';
@@ -49,6 +50,7 @@ test('a customer finds the store, fills a cart and places an order', async () =>
 
 async function placeOrderThroughTheScreens(seconds: number) {
   autoLogout.seconds = seconds;
+  receiptTiming.ms = 100;
   const w = seedWorld();
   // only people who joined in the shop (a shared phone) are logged out after ordering
   backend.profiles.find((p) => p.id === w.customer.id)!.walkin = true;
@@ -66,13 +68,18 @@ async function placeOrderThroughTheScreens(seconds: number) {
 }
 
 afterEach(() => {
-  autoLogout.seconds = 12;
+  autoLogout.seconds = 60;
+  receiptTiming.ms = 4000;
 });
 
 test('after submitting, the customer is logged out on this phone only, and the account and order stay', async () => {
   const w = await placeOrderThroughTheScreens(2);
   expect(backend.session).not.toBeNull();
-  expect(screen.getByText(/you will be logged out in/)).toBeTruthy();
+  // no countdown while the shop has not confirmed the money
+  expect(screen.getByText(/You stay logged in until Mama Njeri Farm confirms it/)).toBeTruthy();
+  expect(screen.queryByText(/you will be logged out in/)).toBeNull();
+  backend.orders[0].payment_status = 'approved';
+  await screen.findByText(/you will be logged out in/, {}, SLOW);
 
   // the countdown ends and the phone goes back to the start screen
   await screen.findByText('How will you use AXON?', {}, SLOW);

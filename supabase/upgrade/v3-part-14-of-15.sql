@@ -122,8 +122,8 @@ declare
   v_private text[] := '{}';
 begin
   if me is null then raise exception 'Sign in first'; end if;
-  -- a closed business keeps its records, but not the way to reach its customers
-  if public.axon_standing(me) in ('suspended', 'banned') then
+  -- a locked business keeps its records, but not the way to reach its customers
+  if public.axon_standing(me) <> 'good' then
     v_private := array['customer_phone', 'delivery_address', 'notes'];
   end if;
   return jsonb_build_object(

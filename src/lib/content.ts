@@ -189,8 +189,8 @@ export const PRIVACY: { title: string; body: string[] }[] = [
   {
     title: 'Actions against accounts',
     body: [
-      'The AXON team can restrict, suspend or ban an account that breaks the rules. A restricted account can look around but cannot order, message, rate or change business data. A suspended account is closed for the number of days chosen and then opens again by itself. A banned account stays closed until the team lifts it. A suspended or banned business is hidden from customers.',
-      'You are always told the reason, shown on the notice screen and sent to your email address if you have one, and you can ask for a review from the notice screen. The AXON team answers there. After a refusal you can ask again after 7 days.',
+      'The AXON team can restrict, suspend or ban an account that breaks the rules. A restricted, suspended or banned account is locked: it can only see the notice, download its data and ask for a review. A suspended account is closed for the number of days chosen and then opens again by itself. A banned account stays closed until the team lifts it. A suspended or banned business is hidden from customers.',
+      'You are always told the reason, shown on the notice screen and sent to your email address if you have one (also when the action ends), and you can ask for a review from the notice screen. The AXON team answers there. After a refusal you can ask again after 7 days.',
       'To stop a banned or suspended person from simply opening a new account, the email address and phone number of the account are kept for 30 days after the action started. A new account made with the same email address or phone number in that time is banned automatically, and its owner can ask for a review too. After 30 days that record is no longer used.',
     ],
   },

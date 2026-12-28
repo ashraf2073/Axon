@@ -218,7 +218,7 @@ export interface SaleInput {
   soldAt: Date | null;
 }
 
-export type SaveResult = { queued: false; txn: string | null } | { queued: true };
+export type SaveResult = { queued: false; txn: string | null; saleId?: string } | { queued: true };
 
 async function queue(item: OutboxItem): Promise<SaveResult> {
   try {
@@ -267,7 +267,7 @@ export async function submitSale(input: SaleInput): Promise<SaveResult> {
     });
     useNet.getState().reportSuccess();
     useBiz.getState().bump();
-    return { queued: false, txn: sale.txn_id };
+    return { queued: false, txn: sale.txn_id, saleId: sale.id };
   } catch (e) {
     // The id makes it safe to send again even if the first try reached the cloud.
     if (isNetworkError(e)) {

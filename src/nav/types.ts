@@ -47,7 +47,6 @@ export type RootParams = {
   };
   // both
   Chats: undefined;
-  AccountNotice: undefined;
   Reviews: { storeId: string; storeName: string };
   WalkInCustomers: { storeId: string; storeName: string };
   Chat: { conversationId?: string; storeId?: string; customerId?: string; orderCode?: string; title?: string };

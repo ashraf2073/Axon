@@ -20,7 +20,6 @@ import { ErrorState, Loading } from '../../ui/States';
 import { VerifyPrompt } from '../../ui/VerifyPrompt';
 import { VerifiedTick } from '../../ui/Verified';
 import { Text } from '../../ui/Text';
-import { RestrictedNotice } from '../../ui/RestrictedNotice';
 import { RatingLine } from '../../ui/Stars';
 
 export function DashboardScreen() {
@@ -39,7 +38,6 @@ export function DashboardScreen() {
 
   return (
     <OwnerFrame onRefresh={q.refresh} refreshing={q.refreshing}>
-      <RestrictedNotice />
       <Row gap={14} style={{ marginBottom: 16 }}>
         <ShopAvatar uri={store.logo_url} name={store.name} size={60} />
         <View style={{ flex: 1 }}>

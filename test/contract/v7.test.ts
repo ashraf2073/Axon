@@ -168,6 +168,15 @@ describe('download my data', () => {
     expect(await mine()).not.toContain('0711111111');
     expect(await mine()).toContain('Chris Customer');
     expect(await receipts.verifyReceipt(code)).toMatchObject({ can_pass: false });
+
+    // restricted is locked the same way
+    await sql(`update public.axon_sanctions set lifted_at = now() where user_id = '${o1}'`);
+    expect(await mine()).toContain('0711111111');
+    await sql(`insert into public.axon_sanctions (user_id, kind, reason) values ('${o1}', 'restrict', 'Testing the download')`);
+    act(o1);
+    expect(await mine()).not.toContain('0711111111');
+    const item = ((await sql(`select p.id, p.store_id from public.axon_products p join public.axon_stores s on s.id = p.store_id where s.owner_id = '${o1}' limit 1`)) as { id: string; store_id: string }[])[0];
+    await expect(receipts.addStock(item.store_id, [{ productId: item.id, qty: 1 }])).rejects.toThrow(/only download your data and ask for a review/);
   });
 });
 void ADMIN_CODE;

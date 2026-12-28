@@ -5,6 +5,9 @@ import { BackHandler, Platform } from 'react-native';
 import { receiptTiming } from '../src/screens/customer/OrderDone';
 import { autoLogout } from '../src/lib/autoLogout';
 import { code128, newBarcode, receiptCodeFrom } from '../src/lib/codes';
+import { saverTiming } from '../src/state/receiptSaver';
+import { useSession } from '../src/state/session';
+import { useVisit } from '../src/state/visit';
 import { backend, seedWorld } from './fakeBackend';
 import { act, giveConsent, loginAs, openApp, pause, resetAll, screen, SLOW, waitFor } from './harness';
 import { phone } from './mockPhone';
@@ -16,8 +19,9 @@ beforeEach(async () => {
   Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
 });
 afterEach(() => {
-  autoLogout.seconds = 12;
+  autoLogout.seconds = 60;
   receiptTiming.ms = 4000;
+  saverTiming.ms = 30000;
 });
 
 const byLabel = (label: string) => screen.findByLabelText(label, {}, SLOW);
@@ -62,6 +66,98 @@ test('a cash customer in the shop stays logged in until the shop confirms, then 
   await waitFor(() => expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true), SLOW);
   await screen.findByText('How will you use AXON?', {}, SLOW);
   expect(backend.session).toBeNull();
+}, 60000);
+
+/** Joins a shop as a person standing in it, and orders one milk with M-Pesa. */
+async function orderInTheShop() {
+  autoLogout.seconds = 2;
+  receiptTiming.ms = 100;
+  const w = seedWorld();
+  await giveConsent();
+  await openApp();
+  await fireEvent.press(await byLabel('Continue as customer'));
+  await fireEvent.press(await byLabel('I am in the shop'));
+  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
+  await fireEvent.changeText(await byLabel('Your name'), 'Peter Otieno');
+  await fireEvent.changeText(screen.getByLabelText('Phone number'), '0712345678');
+  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), 'milk-1234');
+  await fireEvent.press(screen.getByLabelText('Start shopping'));
+  await fireEvent.press(await byLabel('Add Fresh milk to cart'));
+  await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
+  await fireEvent.press(await screen.findByText('Checkout', {}, SLOW));
+  await screen.findByText('No extra fees', {}, SLOW);
+  await fireEvent.press(screen.getByText('Place order'));
+  await screen.findByText('Submitted', {}, SLOW);
+  return w;
+}
+
+test('closing the app while the payment is waiting brings the shopper back to the waiting screen', async () => {
+  await orderInTheShop();
+  await screen.findByText('PAYMENT PENDING', {}, SLOW);
+
+  // the phone closed AXON (to open M-Pesa, say): everything in memory is gone
+  await screen.unmount();
+  useSession.setState(useSession.getInitialState(), true);
+  useVisit.setState(useVisit.getInitialState(), true);
+  await openApp();
+
+  await screen.findByText(/You stay logged in until Mama Njeri Farm confirms it/, {}, SLOW);
+  await pause(2600);
+  expect(backend.session).not.toBeNull();
+  backend.orders[0].payment_status = 'approved';
+  await screen.findByText('How will you use AXON?', {}, SLOW);
+  expect(backend.session).toBeNull();
+  expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true);
+}, 60000);
+
+test('if the receipt cannot be made the shopper is told why and stays logged in until it is saved', async () => {
+  receipts.down = true;
+  await orderInTheShop();
+  await screen.findByText(/The receipt could not be made yet/, {}, SLOW);
+  backend.orders[0].payment_status = 'approved';
+  await pause(2800);
+  expect(backend.session).not.toBeNull();
+
+  receipts.down = false;
+  await screen.findByText('How will you use AXON?', {}, SLOW);
+  expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true);
+}, 60000);
+
+test('a cancelled order owes nothing, so the shopper is logged out', async () => {
+  await orderInTheShop();
+  backend.orders[0].status = 'cancelled';
+  await screen.findByText('How will you use AXON?', {}, SLOW);
+  expect(backend.session).toBeNull();
+}, 60000);
+
+test('an online customer is never logged out, and the paid receipt saves itself when the shop confirms', async () => {
+  autoLogout.seconds = 1;
+  saverTiming.ms = 100;
+  const w = seedWorld();
+  backend.orders.push({
+    id: 'order-88', code: 'ORD-88', store_id: w.store.id, customer_id: w.customer.id, customer_name: 'Brian Buyer', total: 130,
+    currency: 'KES', pay_method: 'mpesa', status: 'placed', payment_status: 'awaiting', created_at: new Date().toISOString(), payment_approved_at: null,
+  } as never);
+  await giveConsent();
+  loginAs(w.customer.id);
+  await openApp();
+  await waitFor(() => expect(pdfs().some((k) => k.endsWith('PENDING.pdf'))).toBe(true), SLOW);
+  backend.orders[0].payment_status = 'approved';
+  await waitFor(() => expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true), SLOW);
+  await pause(1500);
+  expect(backend.session).not.toBeNull();
+}, 60000);
+
+test('recording a counter sale opens its receipt and saves it', async () => {
+  const w = seedWorld();
+  await giveConsent();
+  loginAs(w.owner.id);
+  await openApp();
+  await fireEvent.press(await screen.findByText('Stock', {}, SLOW));
+  await fireEvent.press(await byLabel('Sell Fresh milk'));
+  await fireEvent.press(await screen.findByText('Save sale', {}, SLOW));
+  await screen.findByText('PAID', {}, SLOW);
+  await waitFor(() => expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true), SLOW);
 }, 60000);
 
 test('security with no login checks a receipt, needs the gate PIN, and it cannot be used twice', async () => {

@@ -83,7 +83,7 @@ export function ConfirmEmailScreen({ navigation, route }: Props) {
       ) : null}
       <Notice tone="info" icon="mail">
         <Text v="body" color={colors.text}>
-          {`We sent a code to ${email}. Type it below to finish creating your account. It can take a minute. Check your spam folder too.`}
+          {`We sent a code to ${email}. Type it below to finish creating your account. It can take a minute. Check your spam folder too, and mark the email as not spam.`}
         </Text>
       </Notice>
       <Input

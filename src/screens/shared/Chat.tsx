@@ -2,7 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { deleteChatMessage, loadChat, markChatRead, openChat, pushMessage, reportChat, sendChat, listChats } from '../../api/chat';
-import { autoLogout, cashWaiting, holdAutoLogout } from '../../lib/autoLogout';
+import { autoLogout, holdAutoLogout } from '../../lib/autoLogout';
 import { friendly } from '../../lib/errors';
 import { formatDateTime } from '../../lib/format';
 import { enablePush, setActiveChat } from '../../lib/push';
@@ -11,6 +11,7 @@ import { useData } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
 import { chatTiming, useChatBadge } from '../../state/chat';
 import { useSession } from '../../state/session';
+import { waitingForShop } from '../../state/visit';
 import { colors, fonts, fs, radius, themed, tint } from '../../theme';
 import type { ChatMessage } from '../../types';
 import { Button } from '../../ui/Button';
@@ -108,8 +109,8 @@ export function ChatScreen({ navigation, route }: Props) {
     if (!walkin) return;
     if (idle.current) clearTimeout(idle.current);
     const expire = () => {
-      // someone who still owes cash at the counter is not logged out
-      if (cashWaiting()) idle.current = setTimeout(expire, autoLogout.idleChatSeconds * 1000);
+      // someone whose payment the shop has not confirmed yet is not logged out
+      if (waitingForShop()) idle.current = setTimeout(expire, autoLogout.idleChatSeconds * 1000);
       else void signOut('local');
     };
     idle.current = setTimeout(expire, autoLogout.idleChatSeconds * 1000);

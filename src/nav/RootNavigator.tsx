@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import React from 'react';
+import React, { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { IS_CONFIGURED } from '../config';
 import { AccountErrorScreen, ConsentScreen, ProfileMissingScreen, SetupRequiredScreen } from '../screens/auth/Gates';
 import { ConfirmEmailScreen } from '../screens/auth/ConfirmEmail';
@@ -26,7 +27,7 @@ import { AboutScreen } from '../screens/shared/About';
 import { AdminGateScreen } from '../screens/shared/AdminGate';
 import { ChatScreen } from '../screens/shared/Chat';
 import { ChatsScreen } from '../screens/shared/Chats';
-import { AccountNoticeGate, AccountNoticeScreen } from '../screens/shared/AccountNotice';
+import { AccountNoticeGate } from '../screens/shared/AccountNotice';
 import { AdminPanelScreen } from '../screens/shared/AdminPanel';
 import { ChangePasswordScreen } from '../screens/shared/ChangePassword';
 import { ContactScreen } from '../screens/shared/Contact';
@@ -86,7 +87,7 @@ function useMode(): Mode {
   if (signingIn && !accountLoaded) return 'auth';
   if (!accountLoaded) return accountError ? 'error' : 'loading';
   if (!profile) return 'missing';
-  // a suspended or banned account sees only its notice, and the request for a review
+  // a restricted, suspended or banned account sees only its notice, its data and the request for a review
   if (closed) return 'closed';
   if (profile.role === 'owner') return storeCount === 0 ? 'store' : 'owner';
   return 'customer';
@@ -114,7 +115,6 @@ function accountScreens() {
       <Stack.Screen name="Suggestions" component={SuggestionsScreen} />
       <Stack.Screen name="Chats" component={ChatsScreen} />
       <Stack.Screen name="Chat" component={ChatScreen} />
-      <Stack.Screen name="AccountNotice" component={AccountNoticeScreen} />
       <Stack.Screen name="Reviews" component={ReviewsScreen} />
       <Stack.Screen name="WalkInCustomers" component={WalkInCustomersScreen} />
       {infoScreens()}
@@ -122,8 +122,31 @@ function accountScreens() {
   );
 }
 
+/** How often an open app asks whether the account is still allowed in, in milliseconds. */
+export const standingTiming = { ms: 30000 };
+
+/** An action taken (or lifted) while the app is open locks (or opens) it without a restart. */
+function useStandingWatch() {
+  const uid = useSession((s) => s.profile?.id);
+  useEffect(() => {
+    if (!uid) return;
+    const check = () => void useStanding.getState().refresh(uid);
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'background') check();
+    }, standingTiming.ms);
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active') check();
+    });
+    return () => {
+      clearInterval(timer);
+      app.remove();
+    };
+  }, [uid]);
+}
+
 export function RootNavigator() {
   const mode = useMode();
+  useStandingWatch();
 
   if (mode === 'setup') return <SetupRequiredScreen />;
   if (mode === 'loading') return <Splash message="Loading" />;

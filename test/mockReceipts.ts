@@ -3,12 +3,13 @@ import type * as Real from '../src/api/receipts';
 import type { Receipt } from '../src/types';
 import { backend } from './fakeBackend';
 
-export const receipts = { used: new Set<string>(), pins: new Map<string, string>(), stockAdded: [] as { productId: string; qty: number }[] };
+export const receipts = { used: new Set<string>(), pins: new Map<string, string>(), stockAdded: [] as { productId: string; qty: number }[], down: false };
 
 export function resetReceipts() {
   receipts.used.clear();
   receipts.pins.clear();
   receipts.stockAdded = [];
+  receipts.down = false;
 }
 
 export const codeFor = (orderId: string) => orderId.replace(/[^a-z0-9]/gi, '').toUpperCase().padEnd(12, 'X').slice(0, 12);
@@ -25,10 +26,25 @@ function ofOrder(orderId: string): Receipt {
     paid_at: o.payment_approved_at, items: [{ name: 'Item', unit: 'piece', qty: 1, price: o.total }],
   };
 }
+function ofSale(saleId: string): Receipt {
+  const x = backend.sales.find((y) => y.id === saleId);
+  if (!x) throw new Error('Receipt not found');
+  const s = backend.stores.find((st) => st.id === x.store_id)!;
+  const total = Number(x.total);
+  return {
+    code: codeFor(x.id), issued_at: x.sold_at, passed_at: null, store_id: s.id, store_name: s.name, store_phone: s.phone,
+    store_location: s.location, order_id: null, reference: x.txn_id, customer_name: x.customer, customer_code: '',
+    pay_method: null, currency: s.currency, total, delivery_fee: 0, status: 'paid', paid_at: x.sold_at,
+    items: [{ name: x.product_name, unit: x.unit, qty: Number(x.qty), price: Number(x.unit_price) }],
+  };
+}
 const byCode = (code: string) => backend.orders.find((o) => codeFor(o.id) === code);
 
 export const receiptsApi: typeof Real = {
-  getReceipt: async ({ orderId }) => ofOrder(orderId ?? ''),
+  getReceipt: async ({ orderId, saleId }) => {
+    if (receipts.down) throw new Error('Could not find the function public.axon_receipt_get');
+    return saleId ? ofSale(saleId) : ofOrder(orderId ?? '');
+  },
   verifyReceipt: async (code) => {
     const o = byCode(code);
     if (!o) return { found: false };

@@ -5,6 +5,7 @@
 //   action "files"      the admin (passcode) asks for short-lived links to a waiting request's photos
 //   action "moderation" the admin (passcode) asks for the email about an action against an account:
 //                       event "imposed" or "lifted" with the action's id, or "denied" with the review request's id
+//   action "due"        no input: sends account emails that are owed (see dueMail below)
 //
 // Deploy it with the "Deploy functions" workflow (GitHub > Actions). It needs these GitHub secrets:
 //   GMAIL_ADDRESS       the Gmail address that sends the emails
@@ -19,6 +20,7 @@
 // or a decision; the app shows a "send it again" button.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmail, buildModerationEmail, type MailKind, type ModerationKind } from './emails.ts';
+import { dueEmails, DUE_WINDOW_MS, type DueRow } from './due.ts';
 import { type Conn, sendMail as smtpSend, SmtpError } from './smtp.ts';
 
 const BUCKET = 'axon-verification';
@@ -375,6 +377,61 @@ function sendModeration(
   return deliver(who.email, who.name, buildModerationEmail(kind, ctx), true);
 }
 
+/**
+ * Sends the account emails nobody has sent yet: an action that ran out on its own date, a ban made
+ * automatically at sign-up, or one whose email failed when the admin acted. The "Send account emails"
+ * workflow calls this every hour. It takes no input and each email is claimed first, so calling it
+ * again sends nothing twice.
+ */
+async function dueMail(): Promise<Record<string, unknown>> {
+  const now = Date.now();
+  const since = new Date(now - DUE_WINDOW_MS).toISOString();
+  const { data, error } = await service
+    .from('axon_sanctions')
+    .select('id, user_id, kind, reason, created_at, ends_at, lifted_at, lifted_note, evasion_of, emailed_at, emailed_lifted_at')
+    // everything still running, and everything that stopped within the window
+    .or(`and(lifted_at.is.null,ends_at.is.null),and(lifted_at.is.null,ends_at.gt."${since}"),lifted_at.gt."${since}"`)
+    .limit(500);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as (DueRow & SanctionRow)[];
+  let sent = 0;
+  let failed = 0;
+  for (const due of dueEmails(rows, now)) {
+    if (sent + failed >= 20) break;
+    const s = rows.find((r) => r.id === due.id)!;
+    const who = await personFor(s.user_id);
+    if (!who) continue;
+    // an automatic ban is made at sign-up: wait until the person has shown the address is theirs
+    if (s.evasion_of && !(await service.auth.admin.getUserById(s.user_id!)).data.user?.email_confirmed_at) continue;
+    const lifted = due.event === 'lifted';
+    try {
+      const went = await sendClaimed(
+        'axon_sanctions',
+        s.id,
+        lifted ? 'emailed_lifted_at' : 'emailed_at',
+        () =>
+          sendModeration(who, lifted ? 'lifted' : s.kind, {
+            name: who.name,
+            action: s.kind,
+            reason: s.reason,
+            endsAt: s.ends_at,
+            note: due.ran_out
+              ? 'The time set for this action is over.'
+              : s.lifted_note.replace(/^Review granted:?\s*/i, '').replace(/^Lifted by the AXON team$/i, ''),
+            granted: /^Review granted/i.test(s.lifted_note),
+            logoUrl: LOGO_URL,
+          }),
+        false,
+      );
+      if (went) sent += 1;
+    } catch (e) {
+      failed += 1;
+      console.error('due email', s.id, String(e));
+    }
+  }
+  return { ok: true, sent, failed };
+}
+
 async function handle(req: Request, body: Record<string, unknown>): Promise<Response> {
   const action = body.action;
 
@@ -419,6 +476,8 @@ async function handle(req: Request, body: Record<string, unknown>): Promise<Resp
     };
     return reply(200, { ok: true, photos: await sign(row.photo_paths), docs: await sign(row.doc_paths) });
   }
+
+  if (action === 'due') return reply(200, await dueMail());
 
   if (action === 'moderation') {
     await requireAdmin(req, body.code);

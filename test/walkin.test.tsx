@@ -2,15 +2,17 @@ jest.mock('../src/config', () => ({ ...jest.requireActual('../src/config'), IS_C
 
 import { fireEvent } from '@testing-library/react-native';
 import { autoLogout } from '../src/lib/autoLogout';
+import { receiptTiming } from '../src/screens/customer/OrderDone';
 import { useSession } from '../src/state/session';
 import { backend, seedWorld } from './fakeBackend';
-import { giveConsent, loginAs, openApp, resetAll, screen, SLOW, waitFor } from './harness';
+import { giveConsent, loginAs, openApp, pause, resetAll, screen, SLOW, waitFor } from './harness';
 
 beforeEach(async () => {
   await resetAll();
 });
 afterEach(() => {
-  autoLogout.seconds = 12;
+  autoLogout.seconds = 60;
+  receiptTiming.ms = 4000;
 });
 
 const type = async (placeholder: string, text: string, index = 0) =>
@@ -143,6 +145,7 @@ test('five wrong tries lock that number for a while, even for the right password
 
 test('a walk-in customer orders, always collects, is logged out after paying, and is remembered next time', async () => {
   autoLogout.seconds = 2;
+  receiptTiming.ms = 100;
   const w = seedWorld();
   // even a shop that delivers does not offer delivery to someone standing in it
   backend.stores.find((s) => s.id === w.store.id)!.delivery_mode = 'free';
@@ -161,7 +164,12 @@ test('a walk-in customer orders, always collects, is logged out after paying, an
   expect(order).toMatchObject({ in_shop: true, fulfilment: 'pickup', total: 130 });
   expect(order.customer_code).toMatch(/^C-/);
 
-  // logged out automatically, account and order kept
+  // M-Pesa too: still logged in until the shop says it has the money
+  await pause(3000);
+  expect(backend.session).not.toBeNull();
+  order.payment_status = 'approved';
+
+  // then logged out automatically, account and order kept
   await screen.findByText('How will you use AXON?', {}, SLOW);
   expect(backend.session).toBeNull();
   expect(backend.orders).toHaveLength(1);
@@ -172,7 +180,7 @@ test('a walk-in customer orders, always collects, is logged out after paying, an
   await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
   await screen.findByText('Welcome back', {}, SLOW);
   expect(screen.getByLabelText('Your name').props.value).toBe('Peter Otieno');
-});
+}, 60000);
 
 test('the customer ID is shown on the customer page', async () => {
   seedWorld();
