@@ -6,9 +6,9 @@
 #        SUPABASE_URL            already there for the APK build
 #        SUPABASE_ACCESS_TOKEN   already there if you ran "AXON email setup"
 #   2. Actions tab > "Set admin passcode" > Run workflow.
-# Run it again whenever you change the secret. Only a bcrypt hash reaches your database. If you change the
-# passcode inside the app (Admin, Change passcode) the secret is no longer the current one, and running this
-# workflow puts the secret's passcode back.
+# Run it again whenever you change the secret. Only a bcrypt hash reaches your database. If the passcode was
+# changed from the team's own app, the secret is no longer the current one, and running this workflow puts
+# the secret's passcode back. Running it also lets a new phone become the team's phone.
 name: Set admin passcode
 
 on:
@@ -57,5 +57,5 @@ jobs:
         run: |
           {
             echo "### Admin passcode set"
-            echo "The admin passcode is now the one in the \`ADMIN_PASSCODE\` secret. Open the app, Admin, and enter it."
+            echo "The admin passcode is now the one in the \`ADMIN_PASSCODE\` secret."
           } >> "$GITHUB_STEP_SUMMARY"
