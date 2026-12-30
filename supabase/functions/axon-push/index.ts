@@ -10,6 +10,7 @@
 // phones simply are not nudged. SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are filled in by Supabase;
 // the service key never leaves this function. Deploy with the "Deploy functions" workflow.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { buildOrderMessage, type OrderPushTarget } from './order.ts';
 import { buildMessage, isDeadToken, parseServiceAccount, signAssertion, type PushTarget } from './push.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -47,12 +48,12 @@ async function accessToken(): Promise<string> {
   return j.access_token;
 }
 
-async function sendOne(token: string, target: PushTarget): Promise<'sent' | 'dead' | 'failed'> {
+async function sendOne(payload: Record<string, unknown>): Promise<'sent' | 'dead' | 'failed'> {
   const url = `${FCM_BASE}/v1/projects/${ACCOUNT!.project_id}/messages:send`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { authorization: `Bearer ${await accessToken()}`, 'content-type': 'application/json' },
-    body: JSON.stringify(buildMessage(token, target)),
+    body: JSON.stringify(payload),
   });
   if (res.ok) return 'sent';
   const text = await res.text().catch(() => '');
@@ -62,25 +63,21 @@ async function sendOne(token: string, target: PushTarget): Promise<'sent' | 'dea
   return 'failed';
 }
 
-async function message(req: Request, body: Record<string, unknown>): Promise<Response> {
+async function callerId(req: Request): Promise<string | null> {
   const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
-  if (!jwt) return reply(401, { ok: false, error: 'Sign in first.' });
-  const { data: who, error: whoError } = await service.auth.getUser(jwt);
-  if (whoError || !who?.user) return reply(401, { ok: false, error: 'Sign in first.' });
-  const id = typeof body.message_id === 'string' ? body.message_id : '';
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return reply(400, { ok: false, error: 'Unknown message.' });
+  if (!jwt) return null;
+  const { data, error } = await service.auth.getUser(jwt);
+  return error ? null : (data?.user?.id ?? null);
+}
 
-  const { data, error } = await service.rpc('axon_push_targets', { p_message: id, p_caller: who.user.id });
-  if (error) throw new Error(error.message);
-  const target = data as (PushTarget & { tokens: string[] }) | null;
-  if (!target || !target.tokens?.length) return reply(200, { ok: true, sent: 0 });
+async function fanOut(tokens: string[], build: (token: string) => Record<string, unknown>): Promise<Response> {
+  if (!tokens?.length) return reply(200, { ok: true, sent: 0 });
   if (!ACCOUNT) return reply(200, { ok: true, sent: 0, configured: false });
-
   let sent = 0;
   let failed = 0;
   const dead: string[] = [];
-  for (const token of target.tokens.slice(0, 5)) {
-    const r = await sendOne(token, target);
+  for (const token of tokens.slice(0, 5)) {
+    const r = await sendOne(build(token));
     if (r === 'sent') sent += 1;
     else if (r === 'dead') dead.push(token);
     else failed += 1;
@@ -89,12 +86,38 @@ async function message(req: Request, body: Record<string, unknown>): Promise<Res
   return reply(200, { ok: true, sent, failed, forgotten: dead.length });
 }
 
+async function message(req: Request, body: Record<string, unknown>): Promise<Response> {
+  const caller = await callerId(req);
+  if (!caller) return reply(401, { ok: false, error: 'Sign in first.' });
+  const id = typeof body.message_id === 'string' ? body.message_id : '';
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return reply(400, { ok: false, error: 'Unknown message.' });
+  const { data, error } = await service.rpc('axon_push_targets', { p_message: id, p_caller: caller });
+  if (error) throw new Error(error.message);
+  const target = data as (PushTarget & { tokens: string[] }) | null;
+  if (!target) return reply(200, { ok: true, sent: 0 });
+  return await fanOut(target.tokens, (token) => buildMessage(token, target));
+}
+
+/** A new order, a step forward, or a return: the other side is told once. */
+async function order(req: Request, body: Record<string, unknown>): Promise<Response> {
+  const caller = await callerId(req);
+  if (!caller) return reply(401, { ok: false, error: 'Sign in first.' });
+  const id = typeof body.order_id === 'string' ? body.order_id : '';
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return reply(400, { ok: false, error: 'Unknown order.' });
+  const { data, error } = await service.rpc('axon_order_push_targets', { p_order: id, p_caller: caller });
+  if (error) throw new Error(error.message);
+  const target = data as (OrderPushTarget & { tokens: string[] }) | null;
+  if (!target) return reply(200, { ok: true, sent: 0 });
+  return await fanOut(target.tokens, (token) => buildOrderMessage(token, target));
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { ok: false, error: 'Use POST.' });
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     if (body.action === 'message') return await message(req, body);
+    if (body.action === 'order') return await order(req, body);
     return reply(400, { ok: false, error: 'Unknown action.' });
   } catch (e) {
     console.error('axon-push', e instanceof Error ? e.message : e);

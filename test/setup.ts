@@ -27,6 +27,7 @@ jest.mock('@react-native-community/netinfo', () => require('./mockNet').netInfoM
 jest.mock('../src/lib/supabase', () => ({ supabase: require('./mockApi').supabase }));
 jest.mock('../src/api/account', () => require('./mockApi').accountApi);
 jest.mock('../src/api/owner', () => require('./mockApi').ownerApi);
+jest.mock('../src/api/orders', () => require('./mockApi').ordersApi);
 jest.mock('../src/api/customer', () => require('./mockApi').customerApi);
 jest.mock('../src/lib/location', () => require('./mockLocation').locationModule);
 jest.mock('../src/api/oauth', () => require('./mockApi').oauthApi);

@@ -3,7 +3,7 @@ import { AppError, friendly } from './errors';
 import { supabase } from './supabase';
 
 export const FUNCTION_MISSING =
-  'A helper on the server is not switched on yet. The Axon admin needs to run "Deploy functions" in GitHub, Actions.';
+  'A helper on the server is not switched on yet. The Axon team needs to run "Deploy functions" in GitHub, Actions.';
 
 type ErrorBody = { error?: string; message?: string; code?: string };
 
@@ -32,7 +32,7 @@ async function reasonFor(error: unknown): Promise<string> {
 
 /**
  * Calls an AXON helper function. It answers with { ok: true, ... } or { ok: false, error }.
- * The function does its own checks (the owner's login, the admin passcode, or a phone number and password).
+ * The function does its own checks (the owner's login, the team passcode, or a phone number and password).
  */
 export async function callFunction<T = Record<string, never>>(name: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke(name, { body });
@@ -42,7 +42,7 @@ export async function callFunction<T = Record<string, never>>(name: string, body
   return out;
 }
 
-/** The email function: the verified tick emails and the admin's view of a request's files. */
+/** The email function: the verified tick emails and the team's view of a request's files. */
 export function callVerifyFunction<T = Record<string, never>>(body: Record<string, unknown>): Promise<T> {
   return callFunction<T>(VERIFY_FUNCTION, body);
 }

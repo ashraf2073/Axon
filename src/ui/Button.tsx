@@ -9,6 +9,8 @@ export type ButtonVariant = 'primary' | 'blue' | 'outline' | 'ghost' | 'danger' 
 
 interface Props {
   title: string;
+  /** read aloud instead of the title, for short titles such as + */
+  label?: string;
   onPress?: () => void;
   variant?: ButtonVariant;
   size?: 'md' | 'sm';
@@ -30,6 +32,7 @@ const TEXT_COLOR = themed((): Record<ButtonVariant, string> => ({
 
 export function Button({
   title,
+  label,
   onPress,
   variant = 'primary',
   size = 'md',
@@ -103,7 +106,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={label ?? title}
       accessibilityState={{ disabled: !!inactive, busy: !!loading }}
       disabled={inactive}
       onPress={onPress}

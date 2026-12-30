@@ -3,10 +3,12 @@ import { supabase } from '../lib/supabase';
 import type { Fulfilment, NearbyStore, Order, PayMethod, ShopChoice, ShopProduct, Store, StoreWithCount } from '../types';
 
 export type ProductWithStore = ShopProduct & {
-  store: Pick<Store, 'id' | 'name' | 'currency' | 'phone' | 'payment_info' | 'logo_url' | 'verified'> | null;
+  store:
+    | (Pick<Store, 'id' | 'name' | 'currency' | 'phone' | 'payment_info' | 'logo_url' | 'verified'> & { rating_avg?: number; rating_count?: number })
+    | null;
 };
 
-const STORE_FIELDS = 'id,name,currency,phone,payment_info,logo_url,verified';
+const STORE_FIELDS = 'id,name,currency,phone,payment_info,logo_url,verified,return_note';
 
 /** Characters that would break a PostgREST filter are removed from what the shopper types. */
 function cleanQuery(q: string): string {
@@ -125,17 +127,19 @@ export async function placeOrder(input: {
 export async function listMyOrders(userId: string): Promise<Order[]> {
   const res = await supabase
     .from('axon_orders')
-    .select(`*, items:axon_order_items(*), store:axon_stores(${STORE_FIELDS})`)
+    .select(`*, items:axon_order_items(*), store:axon_stores(${STORE_FIELDS}), events:axon_order_events(*), returns:axon_returns(*), delivery:axon_delivery_codes(code)`)
     .eq('customer_id', userId)
     .order('created_at', { ascending: false })
     .limit(100);
   return (check(res) ?? []) as Order[];
 }
 
+export type OrderState = Pick<Order, 'status' | 'payment_status'> & Partial<Pick<Order, 'pay_ref' | 'pay_note'>>;
+
 /** Where one order stands. The waiting screen in the shop asks this until the payment is confirmed. */
-export async function getOrderState(id: string): Promise<Pick<Order, 'status' | 'payment_status'>> {
-  const res = await supabase.from('axon_orders').select('status, payment_status').eq('id', id).single();
-  return check(res) as Pick<Order, 'status' | 'payment_status'>;
+export async function getOrderState(id: string): Promise<OrderState> {
+  const res = await supabase.from('axon_orders').select('status, payment_status, pay_ref, pay_note').eq('id', id).single();
+  return check(res) as OrderState;
 }
 
 export async function cancelMyOrder(id: string): Promise<void> {

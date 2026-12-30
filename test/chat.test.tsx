@@ -33,6 +33,8 @@ async function orderAlready(w: World) {
     notes: '',
     items: [{ productId: w.milk.id, qty: 1 }],
   });
+  // ordering writes nothing in any chat: the customer opens one to say something
+  await chatApi.openChat(w.store.id, w.customer.id);
   backend.session = null;
   return order;
 }
@@ -54,20 +56,12 @@ async function openCustomerChat(w: World) {
   await screen.findByLabelText('Privacy of this chat', {}, SLOW);
 }
 
-test('an order opens the chat with the order and how to pay, and the owner has one message waiting', async () => {
+test('placing an order writes nothing in any chat: messages only come from people', async () => {
   const w = seedWorld();
-  const order = await orderAlready(w);
-
-  expect(backend.conversations).toHaveLength(1);
-  const first = backend.messages[0];
-  expect(first).toMatchObject({ sender_role: 'system', kind: 'order', order_id: order.id });
-  expect(first.body).toContain(`Order ${order.code} placed`);
-  expect(first.body).toContain('How to pay: M-Pesa Till 123456');
-
-  backend.session = { user: { id: w.owner.id, email: w.owner.email } };
-  expect(await chatApi.chatUnread()).toBe(1);
   backend.session = { user: { id: w.customer.id, email: w.customer.email } };
-  expect(await chatApi.chatUnread()).toBe(0);
+  await customerApi.placeOrder({ storeId: w.store.id, name: 'Brian Buyer', phone: '0712345678', payMethod: 'mpesa', notes: '', items: [{ productId: w.milk.id, qty: 1 }] });
+  expect(backend.conversations).toHaveLength(0);
+  expect(backend.messages).toHaveLength(0);
 });
 
 test('the customer reads the privacy notice, sees how to pay, and writes to the shop', async () => {
@@ -78,13 +72,13 @@ test('the customer reads the privacy notice, sees how to pay, and writes to the 
   // the people who can read this chat are named, and it says it is not end-to-end encrypted
   const notice = screen.getByLabelText('Privacy of this chat');
   expect(notice).toHaveTextContent(/not end-to-end/);
-  expect(notice).toHaveTextContent(/AXON administrators/);
+  expect(notice).toHaveTextContent(/AXON team can see this chat/);
   expect(notice).toHaveTextContent(/only after a report is filed and authorized/);
 
-  // the order and the ways to pay are at the top of the chat
+  // the ways to pay are at the top of the chat, and nothing was written for the customer
   await screen.findByLabelText('How to pay', {}, SLOW);
   expect(screen.getAllByText(/M-Pesa Till 123456/).length).toBeGreaterThan(0);
-  expect(screen.getByText(/Order ORD-.* placed/)).toBeTruthy();
+  expect(backend.messages).toHaveLength(0);
 
   await type('Message', 'Is the milk fresh today?');
   await fireEvent.press(screen.getByLabelText('Send message'));
@@ -96,20 +90,19 @@ test('the customer reads the privacy notice, sees how to pay, and writes to the 
   await screen.findByText('Is the milk fresh today?', {}, SLOW);
 });
 
-test('"I have paid" tells the business which order was paid, with the payment code', async () => {
+test('"I have paid" leads to the order, where the code, amount and name are sent to the shop', async () => {
   const w = seedWorld();
   const order = await orderAlready(w);
   await openCustomerChat(w);
 
   await fireEvent.press(await screen.findByText('I have paid', {}, SLOW));
-  await type('Payment code, if you have one (optional)', 'qwe123xyz');
-  await fireEvent.press(screen.getByText('Tell the business'));
+  await type('Transaction code', 'qwe123xyz4');
+  await fireEvent.press(await screen.findByText('I have paid', {}, SLOW));
 
-  await waitFor(() => expect(backend.messages.some((m) => m.kind === 'payment')).toBe(true), SLOW);
-  const pay = backend.messages.find((m) => m.kind === 'payment')!;
-  expect(pay.order_id).toBe(order.id);
-  expect(pay.body).toBe(`I have paid for order ${order.code}. Payment code: qwe123xyz.`);
-  expect(backend.pushed).toContain(pay.id);
+  await waitFor(() => expect(backend.orders.find((o) => o.id === order.id)!.pay_ref).toBe('QWE123XYZ4'), SLOW);
+  expect(backend.orders.find((o) => o.id === order.id)).toMatchObject({ pay_amount: order.total, pay_name: 'Brian Buyer' });
+  // it is not written into the chat for them
+  expect(backend.messages).toHaveLength(0);
 });
 
 test('a deleted message is hidden from both people, and the text is kept for a report', async () => {
@@ -124,7 +117,7 @@ test('a deleted message is hidden from both people, and the text is kept for a r
   await fireEvent(bubble, 'longPress');
   await screen.findByText('Message unsent.', {}, SLOW);
   expect(screen.queryByText('Wrong number, ignore this')).toBeNull();
-  // nothing is erased: the administrators can still see it after a report is authorized
+  // nothing is erased: the team can still see it after a report is authorized
   expect(backend.messages.find((m) => m.kind === 'text')).toMatchObject({ body: 'Wrong number, ignore this' });
   expect(backend.messages.find((m) => m.kind === 'text')!.deleted_at).not.toBeNull();
 });
@@ -132,6 +125,9 @@ test('a deleted message is hidden from both people, and the text is kept for a r
 test('the owner sees the chat in the list, answers with a quick reply, and the customer gets it', async () => {
   const w = seedWorld();
   await orderAlready(w);
+  backend.session = { user: { id: w.customer.id, email: w.customer.email } };
+  await chatApi.sendChat(backend.conversations[0].id, 'Have you received my payment?');
+  backend.session = null;
   await giveConsent();
   loginAs(w.owner.id);
   await openApp();
@@ -199,53 +195,7 @@ test('either person can report a chat, once, and it reaches the admin panel', as
   expect(backend.chatReports).toHaveLength(1);
 });
 
-test('the admin can read a chat only after authorizing its report, every read is logged, and closing ends access', async () => {
-  const w = seedWorld();
-  await orderAlready(w);
-  // a message that was deleted still shows to the administrators once the report is authorized
-  backend.session = { user: { id: w.customer.id, email: w.customer.email } };
-  const conv = backend.conversations[0];
-  const sent = await chatApi.sendChat(conv.id, 'Send the money to my cousin');
-  await chatApi.deleteChatMessage(sent.id);
-  await chatApi.reportChat(conv.id, 'The customer was asked to pay a personal number');
-  backend.session = null;
-
-  await giveConsent();
-  await openApp();
-  await fireEvent.press(await screen.findByText('Admin', {}, SLOW));
-  await type('Admin passcode', 'test-passcode-1234');
-  await fireEvent.press(screen.getByLabelText('Unlock'));
-  await screen.findByText(/Chat reports \(1\)/, {}, SLOW);
-  expect(screen.getByText('The customer was asked to pay a personal number')).toBeTruthy();
-
-  // not readable while the report is only waiting
-  expect(screen.queryByText('Read the chat')).toBeNull();
-  answerAlert('Authorize');
-  await fireEvent.press(screen.getByText('Authorize reading'));
-  await waitFor(() => expect(backend.chatReports[0].status).toBe('authorized'), SLOW);
-  // both people are told, in the chat itself
-  expect(backend.messages[backend.messages.length - 1].body).toMatch(/A report was filed about this chat/);
-
-  await fireEvent.press(await screen.findByText('Read the chat', {}, SLOW));
-  await screen.findByText('Send the money to my cousin', {}, SLOW);
-  expect(screen.getByText('Deleted')).toBeTruthy();
-  expect(screen.getByText(/This read is written to the audit log/)).toBeTruthy();
-  expect(backend.chatAudit.map((a) => a.action)).toEqual(['report_filed', 'authorized', 'read']);
-  await screen.findByText(/read: 3 messages|read: 4 messages/, {}, SLOW);
-
-  // closing the report ends the access
-  answerAlert('Close');
-  await fireEvent.press(await screen.findByText('Close report', {}, SLOW));
-  await waitFor(() => expect(backend.chatReports[0].status).toBe('closed'), SLOW);
-  await expect(
-    (async () => {
-      const { accountApi } = require('./mockApi');
-      await accountApi.adminCall(backend.adminCode, 'read_chat', { id: backend.chatReports[0].id });
-    })(),
-  ).rejects.toThrow('A chat can only be read after its report is authorized.');
-});
-
-test('an online customer stays logged in after ordering, and is offered the chat to pay', async () => {
+test('an online customer stays logged in after ordering, and may message the shop if they wish', async () => {
   autoLogout.seconds = 1;
   const w = seedWorld();
   await giveConsent();
@@ -259,42 +209,35 @@ test('an online customer stays logged in after ordering, and is offered the chat
   await fireEvent.press(screen.getByText('Place order'));
   await screen.findByText('Submitted', {}, SLOW);
 
-  // no countdown for an online customer: the shop's reply has to reach them
   await act(async () => {
     await new Promise((r) => setTimeout(r, 1600));
   });
   expect(backend.session).not.toBeNull();
-  expect(screen.queryByText(/you will be logged out in/)).toBeNull();
+  expect(screen.queryByText(/you will be logged out in/i)).toBeNull();
   expect(screen.getByText('View my orders')).toBeTruthy();
+  expect(backend.messages).toHaveLength(0);
 
-  await fireEvent.press(screen.getByText('Open the chat to pay'));
+  await fireEvent.press(screen.getByText('Message the shop'));
   await screen.findByLabelText('How to pay', {}, SLOW);
-  expect(screen.getAllByText(/M-Pesa Till 123456/).length).toBeGreaterThan(0);
+  expect(backend.messages).toHaveLength(0);
 });
 
-test('a customer who joined in the shop is not logged out while the chat is open', async () => {
-  autoLogout.seconds = 1;
+test('a customer who joined in the shop has no chat at all', async () => {
   const w = seedWorld();
   backend.profiles.find((p) => p.id === w.customer.id)!.walkin = true;
   await giveConsent();
   loginAs(w.customer.id);
   await openApp();
   await fireEvent.press(await screen.findByText('Mama Njeri Farm', {}, SLOW));
+  expect(screen.queryByText('Message the shop')).toBeNull();
   await fireEvent.press(await screen.findByLabelText('Add Fresh milk to cart', {}, SLOW));
   await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
   await fireEvent.press(await screen.findByText('Checkout', {}, SLOW));
   await screen.findByText('No extra fees', {}, SLOW);
   await fireEvent.press(screen.getByText('Place order'));
   await screen.findByText('Submitted', {}, SLOW);
-
-  await fireEvent.press(screen.getByText('Open the chat to pay'));
-  await screen.findByLabelText('How to pay', {}, SLOW);
-  // longer than the countdown: still signed in, because the chat holds it
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 2500));
-  });
-  expect(backend.session).not.toBeNull();
-  expect(screen.getByLabelText('How to pay')).toBeTruthy();
+  expect(screen.queryByText('Message the shop')).toBeNull();
+  expect(backend.messages).toHaveLength(0);
 });
 
 test('tapping a message notification opens that chat', async () => {

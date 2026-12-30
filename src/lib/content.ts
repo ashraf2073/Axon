@@ -36,6 +36,10 @@ export function payLabel(k: string): string {
   return PAY_METHODS.find((x) => x.key === k)?.label ?? k;
 }
 
+/** "Cash" on a delivery means the money is paid on arrival, whether by cash or by phone. */
+export const onArrival = (method: string, fulfilment?: string) => method === 'cash' && fulfilment === 'delivery';
+export const payText = (method: string, fulfilment?: string) => (onArrival(method, fulfilment) ? 'Pay on delivery' : payLabel(method));
+
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   placed: 'New',
   processing: 'Processing',
@@ -81,7 +85,7 @@ export const ABOUT = {
     'Record every sale. Stock goes down, you get a transaction ID, and revenue adds up.',
     'Log every expense: rent, wages, goods, insurance, taxes, maintenance.',
     'AXON works out the rest. Revenue minus expenses is your real profit, with advice when you are at a loss.',
-    'Customers open your store in the AXON app, add items to a cart and place orders. You see them the moment they arrive.',
+    'Customers open your store in the AXON app, add items to a cart and place orders. People standing in your shop can also scan your poster and use the web shop, with nothing to install.',
   ],
   founder:
     'Ashraf built AXON because running a business is hard enough without bad software making it harder. ' +
@@ -105,7 +109,9 @@ export const PRIVACY: { title: string; body: string[] }[] = [
       'Account: your name, email, phone number and whether you are a store owner or a customer.',
       'Store owners: your business profile, the place of your business on the map, items with prices, pictures and stock levels, sales and expenses.',
       'Customers: the name and phone number you use at checkout, your orders and your wishlist.',
-      'Customers who shop in a shop: the name, phone number and password you give at the shop counter. The phone number becomes your sign-in, and your password is kept only in hashed form. If you forget it, a business you ordered from in the last 90 days can give you a temporary password that works for 24 hours; you then choose your own, and each such reset is logged.',
+      'Customers who shop inside a shop, in the app or in the web shop: your full name, phone number and email address, for that one visit. They are erased when you finish, or after 12 hours. If you paid, or sent a payment code, the shop keeps its copy of the receipt with your name and phone number.',
+      'Payments you report: the transaction code, the amount and the name you paid with, so the shop can check its own records. If you paste a whole payment message, only the code and amount are kept.',
+      'Receipts: in-shop receipts are sent to your email address. The address is deleted once the receipt has gone.',
       'Everyone: messages in chats with a business, ratings and reviews you write, and suggestions you send to the AXON team.',
     ],
   },
@@ -119,7 +125,7 @@ export const PRIVACY: { title: string; body: string[] }[] = [
   {
     title: 'Who can see what',
     body: [
-      'A store owner sees only their own business data, plus the name, phone number, items and notes on orders placed with their store.',
+      'A store owner sees only their own business data, plus the name, phone number, items, notes and payment details on orders placed with their store.',
       'A customer sees the stores and items that stores publish, plus their own orders and wishlist.',
       'Other people cannot see your data. This is enforced by security rules in the database itself, not only by the app screens.',
     ],
@@ -134,7 +140,7 @@ export const PRIVACY: { title: string; body: string[] }[] = [
   {
     title: 'What stays on your phone',
     body: [
-      'Your login, and for customers the cart.',
+      'Your login, and for customers the cart. In the web shop your visit stays in that browser tab only and is gone when the tab closes.',
       'For store owners: a copy of the numbers you last looked at, so your shop still shows without signal, and any sales and expenses you saved while offline. These are sent to the cloud when the connection returns. Signing out removes the copy of your numbers. Items not yet sent stay on the phone until they are sent or you remove them.',
     ],
   },
@@ -167,9 +173,10 @@ export const PRIVACY: { title: string; body: string[] }[] = [
   {
     title: 'Chats',
     body: [
-      'An order opens a chat between the customer and the business, to agree how to pay and to ask questions.',
-      'Chats are not end-to-end encrypted. The people in the chat can read it. AXON administrators can read a chat only after one of the two people has reported it and an administrator has authorized the report. Every such read is written to a log, and the access ends when the report is closed.',
+      'A chat starts only when an online customer or a business writes one, for example to agree on delivery. An order does not create a chat, and people shopping inside a shop have none.',
+      'Chats are not end-to-end encrypted. The people in the chat can read it. The AXON team can read a chat only after one of the two people has reported it and the team has authorized the report. Every such read is written to a log, and the access ends when the report is closed.',
       'A message you delete is hidden from both people, but the text is kept so a report can still be looked into. Chats are deleted with the account.',
+      'After a report the team either acts against the account (restrict, suspend or ban) or drops the charge, and answers the person who reported.',
     ],
   },
   {
@@ -189,7 +196,7 @@ export const PRIVACY: { title: string; body: string[] }[] = [
   {
     title: 'Actions against accounts',
     body: [
-      'The AXON team can restrict, suspend or ban an account that breaks the rules. A restricted, suspended or banned account is locked: it can only see the notice, download its data and ask for a review. A suspended account is closed for the number of days chosen and then opens again by itself. A banned account stays closed until the team lifts it. A suspended or banned business is hidden from customers.',
+      'The AXON team can restrict, suspend or ban an account that breaks the rules. A restricted, suspended or banned account is locked: it can only see the notice, download its data and ask for a review. A suspended account is closed for the number of days chosen and then opens again by itself. A banned account stays closed until the team lifts it. A restricted, suspended or banned business is hidden from customers.',
       'You are always told the reason, shown on the notice screen and sent to your email address if you have one (also when the action ends), and you can ask for a review from the notice screen. The AXON team answers there. After a refusal you can ask again after 7 days.',
       'To stop a banned or suspended person from simply opening a new account, the email address and phone number of the account are kept for 30 days after the action started. A new account made with the same email address or phone number in that time is banned automatically, and its owner can ask for a review too. After 30 days that record is no longer used.',
     ],
@@ -197,7 +204,7 @@ export const PRIVACY: { title: string; body: string[] }[] = [
   {
     title: 'Payments',
     body: [
-      'AXON does not process payments and never holds your money. Customers pay the store directly, by M-Pesa, cash, bank, card or Airtel Money. The payment method on an order is a record only.',
+      'AXON does not process payments and never holds your money. Customers pay the store directly, by M-Pesa, cash, bank, card or Airtel Money. A transaction code on an order is what the buyer typed: AXON does not check it with the payment company, so the shop confirms it against its own statement.',
     ],
   },
   {

@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, View, type TextStyle } from 'react-native';
 import { receiptQr, spacedCode } from '../lib/codes';
+import { SLOGAN } from '../lib/content';
 import { friendly } from '../lib/errors';
 import { chooseFolder, print } from '../lib/files';
 import { autoSaveReceipt, RECEIPT_NOTE, receiptHtml, receiptLines, STATUS_WORDS } from '../lib/receipt';
 import { toast } from '../lib/toast';
+import { useSession } from '../state/session';
 import type { Receipt } from '../types';
 import { Button } from './Button';
 import { Barcode, QrCode } from './Codes';
 import { Card, Row } from './Layout';
+import { Logo } from './Logo';
 import { Text } from './Text';
 
 const INK = '#222';
@@ -30,7 +33,10 @@ export function ReceiptView({
   onSaved?: (status: Receipt['status']) => void;
 }) {
   const [saved, setSaved] = useState<{ app: boolean; folder: boolean } | null>(null);
+  // someone shopping inside a shop may be on a shared phone: nothing is saved there, it is emailed
+  const visitor = useSession((s) => !!s.profile?.walkin);
   useEffect(() => {
+    if (visitor) return;
     let on = true;
     setSaved(null);
     void autoSaveReceipt(r).then((s) => {
@@ -41,7 +47,7 @@ export function ReceiptView({
     return () => {
       on = false;
     };
-  }, [r.code, r.status]);
+  }, [r.code, r.status, visitor]);
 
   const toFiles = async () => {
     onBusy?.(true);
@@ -73,6 +79,12 @@ export function ReceiptView({
   return (
     <View style={{ marginBottom: 12 }}>
       <View style={{ backgroundColor: '#fff', borderRadius: 4, paddingHorizontal: 16, paddingVertical: 20 }} accessibilityLabel="Receipt">
+        <View style={{ alignItems: 'center' }}>
+          <Logo size={52} onPaper />
+          <Text style={[STRONG, { fontSize: 22, lineHeight: 28, letterSpacing: 6, marginLeft: 6 }]}>AXON</Text>
+          <Text style={[MONO, { fontSize: 10, lineHeight: 15, letterSpacing: 2, textTransform: 'uppercase' }]}>{SLOGAN}</Text>
+        </View>
+        {rule}
         <Text center style={[STRONG, { fontSize: 20, lineHeight: 26, letterSpacing: 1, textTransform: 'uppercase' }]}>
           {r.store_name}
         </Text>
@@ -119,7 +131,9 @@ export function ReceiptView({
       </View>
       <Card style={{ marginTop: 8, gap: 8 }}>
         <Text v="small">
-          {saved === null
+          {visitor
+            ? 'This receipt is emailed to you and is not saved on this phone. Check your spam folder. You need it to check out.'
+            : saved === null
             ? 'Saving to your phone.'
             : saved.folder
               ? 'Saved in your phone files.'
@@ -127,7 +141,7 @@ export function ReceiptView({
                 ? 'Saved inside AXON. To keep it in your phone files too, choose a folder once.'
                 : 'Could not save the file. The receipt stays available under your orders.'}
         </Text>
-        {saved && !saved.folder ? <Button title="Save to my phone files" icon="download" size="sm" onPress={() => void toFiles()} /> : null}
+        {!visitor && saved && !saved.folder ? <Button title="Save to my phone files" icon="download" size="sm" onPress={() => void toFiles()} /> : null}
         <Button title="Print" icon="printer" variant="outline" size="sm" onPress={() => void print(receiptHtml(r)).catch(() => undefined)} />
       </Card>
     </View>

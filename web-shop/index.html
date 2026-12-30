@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self' __SUPABASE_ORIGIN__; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<title>AXON Shop</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shop.css">
+</head>
+<body>
+<header class="top no-print">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 92 92" aria-hidden="true">
+      <g stroke-linecap="round" fill="none">
+        <path d="M11 84L40 14M81 84L52 14" stroke="currentColor" stroke-width="7.5"/>
+        <path d="M26 55H38M54 55H66" stroke="#ff1f6e" stroke-width="7"/>
+      </g>
+      <circle cx="46" cy="55" r="4" fill="#ff1f6e"/>
+    </svg>
+    <div>
+      <div class="name">AXON</div>
+      <div class="slogan">edge of operations</div>
+    </div>
+  </div>
+  <button type="button" id="theme" class="btn small ghost">Light mode</button>
+</header>
+<main id="view" aria-live="polite"><p class="muted">Opening the shop…</p></main>
+<div id="bar" class="bar no-print" hidden></div>
+<div id="toast" class="toast no-print" role="status" hidden></div>
+<noscript><p class="pad">This shop needs JavaScript. Please turn it on in your browser.</p></noscript>
+<script src="config.js"></script>
+<script src="supabase.js"></script>
+<script src="qrcode.js"></script>
+<script src="lib.js"></script>
+<script src="shop.js"></script>
+</body>
+</html>

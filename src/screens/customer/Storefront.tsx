@@ -8,6 +8,7 @@ import { money } from '../../lib/format';
 import { openLink } from '../../lib/links';
 import { useData } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
+import { useSession } from '../../state/session';
 import { cartTotal, useCart } from '../../state/cart';
 import { colors } from '../../theme';
 import { Button } from '../../ui/Button';
@@ -32,6 +33,7 @@ export function StorefrontScreen({ navigation, route }: Props) {
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('All');
 
+  const visitor = useSession((s) => !!s.profile?.walkin);
   const inCart = useCart((s) => (s.store?.id === storeId ? s.items.length : 0));
   const total = useCart((s) => (s.store?.id === storeId ? cartTotal(s) : 0));
 
@@ -58,7 +60,7 @@ export function StorefrontScreen({ navigation, route }: Props) {
           <Button
             title={`View cart (${inCart})  ${money(total, s.currency)}`}
             icon="shopping-cart"
-            onPress={() => navigation.navigate('CustomerTabs', { screen: 'Cart' })}
+            onPress={() => navigation.popTo('CustomerTabs', { screen: 'Cart' })}
           />
         ) : undefined
       }
@@ -85,11 +87,6 @@ export function StorefrontScreen({ navigation, route }: Props) {
                     </View>
                   ) : null}
                 </Row>
-                {s.verified ? (
-                  <Text v="tiny" color={colors.blueLight}>
-                    Verified by AXON
-                  </Text>
-                ) : null}
                 <Pressable
                   onPress={() => navigation.navigate('Reviews', { storeId: s.id, storeName: s.name })}
                   accessibilityRole="button"
@@ -97,8 +94,13 @@ export function StorefrontScreen({ navigation, route }: Props) {
                   hitSlop={6}
                   style={{ marginVertical: 2 }}
                 >
-                  <RatingLine avg={s.rating_avg} count={s.rating_count} size={15} empty="No reviews yet" />
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} size={15} empty="No ratings yet" />
                 </Pressable>
+                {s.verified ? (
+                  <Text v="tiny" color={colors.blueLight}>
+                    Verified by AXON
+                  </Text>
+                ) : null}
                 {s.location ? (
                   <Row gap={6}>
                     <Icon name="map-pin" size={13} color={colors.muted} />
@@ -129,14 +131,16 @@ export function StorefrontScreen({ navigation, route }: Props) {
               onPress={() => navigation.navigate('ScanShop', { storeId: s.id, storeName: s.name, currency: s.currency })}
               style={{ marginTop: 12 }}
             />
-            <Button
-              title="Message the shop"
-              icon="message-circle"
-              variant="outline"
-              size="sm"
-              onPress={() => navigation.navigate('Chat', { storeId: s.id, title: s.name })}
-              style={{ marginTop: 12 }}
-            />
+            {visitor ? null : (
+              <Button
+                title="Message the shop"
+                icon="message-circle"
+                variant="outline"
+                size="sm"
+                onPress={() => navigation.navigate('Chat', { storeId: s.id, title: s.name })}
+                style={{ marginTop: 12 }}
+              />
+            )}
             <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
               <Row gap={6} style={{ marginBottom: 4 }}>
                 <Icon name="truck" size={14} color={colors.muted} />

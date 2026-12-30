@@ -8,7 +8,7 @@ import { useBiz } from '../state/biz';
 import type {
   Analytics,
   Currency,
-  DeliveryMode,
+  DeliveryMode, DeliveryPay,
   Expense,
   Order,
   OrderStatus,
@@ -19,8 +19,6 @@ import type {
   StoreKind,
   VerificationDocType,
   VerificationState,
-  WalkInCustomer,
-  WalkInReset,
 } from '../types';
 
 // ---- businesses -------------------------------------------------------
@@ -33,12 +31,15 @@ export interface StoreInput {
   phone: string;
   currency: Currency;
   payment_info: string;
+  return_days?: number;
+  return_note?: string;
   logo_url?: string | null;
   /** how orders reach people far away */
   delivery_mode?: DeliveryMode;
   delivery_fee?: number;
   delivery_free_over?: number;
   delivery_note?: string;
+  delivery_pay?: DeliveryPay;
   /** where the business is; set from the phone's location */
   lat?: number | null;
   lng?: number | null;
@@ -147,18 +148,6 @@ export async function listProducts(storeId: string): Promise<Product[]> {
     .order('created_at', { ascending: false })
     .limit(1000);
   return (check(res) ?? []) as Product[];
-}
-
-/** People who joined at the shop counter and ordered here in the last 90 days. */
-export async function listWalkInCustomers(storeId: string): Promise<WalkInCustomer[]> {
-  const res = await supabase.rpc('axon_shop_walkins', { p_store: storeId });
-  return (check(res) ?? []) as WalkInCustomer[];
-}
-
-/** A temporary password for a customer who forgot theirs. Read it to them in person; it shows once. */
-export async function resetWalkInPassword(storeId: string, customerId: string): Promise<WalkInReset> {
-  const res = await supabase.rpc('axon_walkin_reset', { p_store: storeId, p_customer: customerId });
-  return check(res) as WalkInReset;
 }
 
 /** The owner's own item with every field, for the edit form. */
@@ -283,7 +272,7 @@ export async function deleteExpense(id: string): Promise<void> {
 export async function listStoreOrders(storeId: string): Promise<Order[]> {
   const res = await supabase
     .from('axon_orders')
-    .select('*, items:axon_order_items(*)')
+    .select('*, items:axon_order_items(*), events:axon_order_events(*), returns:axon_returns(*)')
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
     .limit(200);

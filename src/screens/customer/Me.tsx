@@ -54,9 +54,11 @@ export function MeScreen() {
                   {profile.email}
                 </Text>
               )}
-              <Text v="small" numberOfLines={1}>
-                {profile.phone}
-              </Text>
+              {profile.phone ? (
+                <Text v="small" numberOfLines={1}>
+                  {profile.phone}
+                </Text>
+              ) : null}
               {profile.customer_code ? (
                 <Text v="tiny" color={colors.blueLight} numberOfLines={1}>
                   Customer ID {profile.customer_code}
@@ -70,13 +72,15 @@ export function MeScreen() {
 
       <SectionTitle title="Account" />
       <MenuRow icon="settings" label="Settings" sub="Profile and password" onPress={() => nav.navigate('Settings')} />
-      <MenuRow
-        icon="message-circle"
-        label="Messages"
-        sub={unread > 0 ? `${unread} new` : 'Chats with the businesses you ordered from'}
-        onPress={() => nav.navigate('Chats')}
-        color={colors.blueLight}
-      />
+      {profile?.walkin ? null : (
+        <MenuRow
+          icon="message-circle"
+          label="Messages"
+          sub={unread > 0 ? `${unread} new` : 'Chats with the businesses you ordered from'}
+          onPress={() => nav.navigate('Chats')}
+          color={colors.blueLight}
+        />
+      )}
       <MenuRow icon="package" label="My orders" onPress={() => nav.navigate('Orders')} color={colors.amber} />
       <MenuRow icon="heart" label="Wishlist" onPress={() => nav.navigate('Wishlist')} color={colors.pink} />
 

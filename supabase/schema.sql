@@ -3331,6 +3331,8 @@ begin
       'pay_method', o.pay_method, 'currency', o.currency, 'total', o.total, 'delivery_fee', o.delivery_fee,
       'status', case when o.status = 'cancelled' then 'cancelled' when o.payment_status = 'approved' then 'paid' else 'pending' end,
       'paid_at', o.payment_approved_at,
+      'pay_ref', case when o.payment_status = 'approved' then o.pay_ref else '' end,
+      'pay_name', case when o.payment_status = 'approved' then o.pay_name else '' end,
       'items', coalesce((select jsonb_agg(jsonb_build_object('name', i.name, 'unit', i.unit, 'qty', i.qty, 'price', i.price) order by i.name)
                            from public.axon_order_items i where i.order_id = o.id), '[]'::jsonb));
   end if;
@@ -3388,7 +3390,7 @@ begin
   v_owner := auth.uid() is not null and public.axon_is_owner(r.store_id);
   v := public.axon_receipt_json(r);
   if not v_owner then
-    v := v || jsonb_build_object('customer_name', split_part(v ->> 'customer_name', ' ', 1), 'customer_code', '', 'order_id', null);
+    v := v || jsonb_build_object('customer_name', split_part(v ->> 'customer_name', ' ', 1), 'customer_code', '', 'order_id', null, 'pay_ref', '', 'pay_name', '');
   end if;
   return jsonb_build_object('found', true, 'can_pass', v_owner and public.axon_standing(auth.uid()) = 'good', 'receipt', v);
 end $$;
@@ -3532,7 +3534,8 @@ begin
     from public.axon_conversations c
     join public.axon_stores s on s.id = c.store_id
     join public.axon_messages u on u.conversation_id = c.id
-   where u.deleted_at is null
+    join public.axon_profiles p on p.id = c.customer_id and not p.walkin
+   where u.deleted_at is null and u.kind <> 'order'
      and ((c.customer_id = auth.uid() and u.sender_role = 'owner' and u.created_at > c.customer_read_at)
        or (s.owner_id = auth.uid() and u.sender_role in ('customer', 'system') and u.created_at > c.store_read_at));
   return v_n;
@@ -3584,14 +3587,21 @@ begin
                        end) as j
       from public.axon_messages m
       left join public.axon_orders o on o.id = m.order_id
-     where m.conversation_id = p_conversation and m.created_at < coalesce(p_before, 'infinity'::timestamptz)
+     where m.conversation_id = p_conversation and m.kind <> 'order'
+       and m.created_at < coalesce(p_before, 'infinity'::timestamptz)
      order by m.created_at desc
      limit v_limit
   ) t;
   return jsonb_build_object(
     'conversation', v_conv, 'messages', v_msgs,
+    -- the team's answer to a report, shown to the person who filed it and to nobody else
+    'report', (select jsonb_build_object('outcome', x.outcome, 'reply', x.reply, 'decided_at', x.decided_at)
+                 from public.axon_chat_reports x
+                where x.conversation_id = p_conversation and x.reporter_id = auth.uid() and x.outcome is not null
+                order by x.decided_at desc limit 1),
     'has_more', v_min is not null and exists (
-      select 1 from public.axon_messages m where m.conversation_id = p_conversation and m.created_at < v_min));
+      select 1 from public.axon_messages m
+       where m.conversation_id = p_conversation and m.kind <> 'order' and m.created_at < v_min));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -3665,4 +3675,1053 @@ begin
     end if;
   end if;
   return case when tg_op = 'DELETE' then old else new end;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- A business under any action (restricted, suspended or banned) is
+-- hidden from customers until the action ends or is lifted.
+-- ---------------------------------------------------------------------
+create or replace function public.axon_owner_visible(p_owner uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select not exists (
+    select 1 from public.axon_sanctions s
+     where s.user_id = p_owner
+       and s.lifted_at is null and (s.ends_at is null or s.ends_at > now()))
+$$;
+
+-- The stars travel with the business on the item page.
+create or replace function public.axon_shop_store_card(s public.axon_stores) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object('id', s.id, 'name', s.name, 'currency', s.currency, 'phone', s.phone,
+    'payment_info', s.payment_info, 'logo_url', s.logo_url, 'verified', s.verified,
+    'rating_avg', s.rating_avg, 'rating_count', s.rating_count)
+$$;
+
+-- ---------------------------------------------------------------------
+-- The admin passcode works on one phone only. The admin app gives that
+-- phone a random key the first time it unlocks; from then on a request
+-- without the key is turned away. "Set admin passcode" frees it again.
+-- ---------------------------------------------------------------------
+alter table public.axon_admin add column if not exists device_hash text;
+alter table public.axon_admin add column if not exists device_next text;
+
+create or replace function public.axon_admin(p_code text, p_action text, p_args jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare
+  v_headers jsonb;
+  v_key text;
+  v_hash text;
+  v_fail_key int;
+  v_fail_all int;
+  v_id uuid;
+  v_status text;
+  v_new text;
+  v_data jsonb;
+  v_device text;
+  v_next text;
+  v_phone text;
+  v_token text;
+begin
+  begin
+    v_headers := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb;
+  exception when others then
+    v_headers := '{}'::jsonb;
+  end;
+  v_key := coalesce(nullif(v_headers ->> 'cf-connecting-ip', ''),
+                    nullif(trim(split_part(coalesce(v_headers ->> 'x-forwarded-for', ''), ',', 1)), ''),
+                    'unknown');
+
+  select code_hash, device_hash, device_next into v_hash, v_device, v_next from public.axon_admin where id;
+  -- the phone's key, as a fingerprint; the key itself is never stored
+  v_phone := encode(sha256(convert_to(nullif(v_headers ->> 'x-axon-device', ''), 'UTF8')), 'hex');
+  -- any other phone learns nothing about the passcode and cannot use up the tries
+  if v_device is not null and v_phone is distinct from v_device then
+    return jsonb_build_object('ok', false, 'error', 'other_phone');
+  end if;
+
+  delete from public.axon_attempts where at < now() - interval '1 day';
+  select count(*) filter (where key = v_key), count(*) into v_fail_key, v_fail_all
+    from public.axon_attempts
+   where kind = 'admin' and not ok and at > now() - interval '15 minutes';
+  if v_fail_key >= 5 or v_fail_all >= 40 then
+    return jsonb_build_object('ok', false, 'error', 'locked');
+  end if;
+
+  if v_hash is null or extensions.crypt(coalesce(p_code, ''), v_hash) <> v_hash then
+    insert into public.axon_attempts (kind, key, ok) values ('admin', v_key, false);
+    return jsonb_build_object('ok', false, 'error', 'bad_code');
+  end if;
+  delete from public.axon_attempts where kind = 'admin' and key = v_key;
+
+  -- a key is kept only once the phone has shown that it received it
+  if v_device is null and v_phone = v_next then
+    update public.axon_admin set device_hash = v_next, device_next = null where id;
+    v_device := v_next;
+  end if;
+
+  if p_action = 'login' then
+    return jsonb_build_object('ok', true);
+
+  elsif p_action = 'pair' then
+    if v_device is not null then
+      return jsonb_build_object('ok', true);
+    end if;
+    v_token := encode(extensions.gen_random_bytes(32), 'hex');
+    update public.axon_admin set device_next = encode(sha256(convert_to(v_token, 'UTF8')), 'hex') where id;
+    return jsonb_build_object('ok', true, 'data', jsonb_build_object('device', v_token));
+
+  elsif p_action = 'stats' then
+    select jsonb_build_object(
+      'owners', (select count(*) from public.axon_profiles where role = 'owner'),
+      'customers', (select count(*) from public.axon_profiles where role = 'customer'),
+      'stores', (select count(*) from public.axon_stores),
+      'products', (select count(*) from public.axon_products),
+      'orders', (select count(*) from public.axon_orders),
+      'feedback', (select coalesce(jsonb_object_agg(status, c), '{}'::jsonb)
+                     from (select status, count(*) as c from public.axon_feedback group by status) s))
+      into v_data;
+    return jsonb_build_object('ok', true, 'data', v_data);
+
+  elsif p_action = 'list_feedback' then
+    select coalesce(jsonb_agg(to_jsonb(f) order by f.created_at desc), '[]'::jsonb) into v_data
+      from (select id, type, priority, message, status, role, store_name,
+                   contact_name, contact_email, created_at
+              from public.axon_feedback order by created_at desc limit 500) f;
+    return jsonb_build_object('ok', true, 'data', v_data);
+
+  elsif p_action = 'set_status' then
+    begin
+      v_id := (p_args ->> 'id')::uuid;
+    exception when others then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end;
+    v_status := p_args ->> 'status';
+    if v_status is null or v_status not in ('new', 'reviewing', 'planned', 'done', 'dismissed') then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end if;
+    update public.axon_feedback set status = v_status where id = v_id;
+    return jsonb_build_object('ok', found, 'error', case when found then null else 'not_found' end);
+
+  elsif p_action = 'delete_feedback' then
+    begin
+      v_id := (p_args ->> 'id')::uuid;
+    exception when others then
+      return jsonb_build_object('ok', false, 'error', 'bad_request');
+    end;
+    delete from public.axon_feedback where id = v_id;
+    return jsonb_build_object('ok', found, 'error', case when found then null else 'not_found' end);
+
+  elsif p_action = 'change_code' then
+    v_new := coalesce(p_args ->> 'new_code', '');
+    if char_length(v_new) < 8 or char_length(v_new) > 64 then
+      return jsonb_build_object('ok', false, 'error', 'weak_code');
+    end if;
+    update public.axon_admin set code_hash = extensions.crypt(v_new, extensions.gen_salt('bf', 10)) where id;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  return jsonb_build_object('ok', false, 'error', 'unknown_action');
+end $$;
+
+-- ---------------------------------------------------------------------
+-- A chat holds only what people write: placing an order writes nothing
+-- in it. Someone shopping inside a shop has no chat at all.
+-- ---------------------------------------------------------------------
+create or replace function public.axon_chat_open(p_store uuid, p_customer uuid default null) returns uuid
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if not exists (select 1 from public.axon_stores where id = p_store) then raise exception 'Store not found'; end if;
+  if exists (select 1 from public.axon_profiles where id = coalesce(p_customer, auth.uid()) and walkin) then
+    raise exception 'Shopping inside a shop has no chat. Speak to the staff at the counter.';
+  end if;
+  if p_customer is not null and p_customer <> auth.uid() then
+    if not public.axon_is_owner(p_store) then raise exception 'Only customers can start a chat with a business'; end if;
+    if not exists (select 1 from public.axon_orders where store_id = p_store and customer_id = p_customer) then
+      raise exception 'This customer has not ordered from you yet';
+    end if;
+    return public.axon_chat_ensure(p_store, p_customer);
+  end if;
+  if not exists (select 1 from public.axon_profiles where id = auth.uid() and role = 'customer') then
+    raise exception 'Only customers can start a chat with a business';
+  end if;
+  return public.axon_chat_ensure(p_store, auth.uid());
+end $$;
+
+create or replace function public.axon_chat_no_walkins() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if new.sender_role <> 'system' and exists (
+    select 1 from public.axon_conversations c join public.axon_profiles p on p.id = c.customer_id
+     where c.id = new.conversation_id and p.walkin) then
+    raise exception 'Shopping inside a shop has no chat. Speak to the staff at the counter.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists axon_messages_no_walkins on public.axon_messages;
+create trigger axon_messages_no_walkins before insert on public.axon_messages
+  for each row execute function public.axon_chat_no_walkins();
+
+-- A chat shows in the lists once a person has written in it.
+create or replace function public.axon_chat_list(p_store uuid default null) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if p_store is not null and not public.axon_is_owner(p_store) then raise exception 'You do not own this business'; end if;
+  select coalesce(jsonb_agg(x.j order by x.last desc), '[]'::jsonb) into v_out
+  from (
+    select c.last_message_at as last,
+      jsonb_build_object(
+        'id', c.id, 'store_id', c.store_id, 'store_name', s.name, 'store_logo_url', s.logo_url,
+        'store_verified', s.verified, 'customer_id', c.customer_id, 'customer_name', p.full_name, 'customer_code', p.customer_code,
+        'last_at', c.last_message_at,
+        'last_body', case when m.id is null then '' when m.deleted_at is not null then 'Message deleted' else left(m.body, 120) end,
+        'last_sender', m.sender_role,
+        'unread', (select count(*) from public.axon_messages u
+                    where u.conversation_id = c.id and u.deleted_at is null and u.kind <> 'order'
+                      and case when c.customer_id = auth.uid()
+                               then u.sender_role = 'owner' and u.created_at > c.customer_read_at
+                               else u.sender_role in ('customer', 'system') and u.created_at > c.store_read_at end)
+      ) as j
+      from public.axon_conversations c
+      join public.axon_stores s on s.id = c.store_id
+      join public.axon_profiles p on p.id = c.customer_id and not p.walkin
+      left join lateral (select mm.id, mm.body, mm.sender_role, mm.deleted_at from public.axon_messages mm
+                          where mm.conversation_id = c.id and mm.kind <> 'order'
+                          order by mm.created_at desc limit 1) m on true
+     where case when p_store is not null then c.store_id = p_store
+                else c.customer_id = auth.uid() or s.owner_id = auth.uid() end
+       and exists (select 1 from public.axon_messages w
+                    where w.conversation_id = c.id and w.sender_role in ('customer', 'owner'))
+     order by c.last_message_at desc
+     limit 100
+  ) x;
+  return v_out;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- A report about a chat ends with one of four answers: restrict, suspend,
+-- ban, or drop the charges. The person who reported is told either way.
+-- ---------------------------------------------------------------------
+alter table public.axon_chat_reports add column if not exists outcome text;
+alter table public.axon_chat_reports add column if not exists reply text not null default '';
+alter table public.axon_chat_reports add column if not exists emailed_at timestamptz;
+
+create or replace function public.axon_admin_report(p_code text, p_args jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_gate jsonb;
+  v_res jsonb;
+  v_id uuid;
+  v_outcome text := p_args ->> 'outcome';
+  v_reply text := left(trim(coalesce(p_args ->> 'reply', '')), 500);
+  v_rep public.axon_chat_reports;
+  v_reported uuid;
+  v_status text;
+begin
+  v_gate := public.axon_admin(p_code, 'login', '{}'::jsonb);
+  if not coalesce((v_gate ->> 'ok')::boolean, false) then return v_gate; end if;
+  begin
+    v_id := (p_args ->> 'id')::uuid;
+  exception when others then
+    return jsonb_build_object('ok', false, 'error', 'bad_request');
+  end;
+  if v_outcome is null or v_outcome not in ('restrict', 'suspend', 'ban', 'drop') then
+    return jsonb_build_object('ok', false, 'error', 'bad_request');
+  end if;
+  if char_length(v_reply) < 5 then return jsonb_build_object('ok', false, 'error', 'reply_needed'); end if;
+  select * into v_rep from public.axon_chat_reports where id = v_id for update;
+  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+  if v_rep.status not in ('open', 'authorized') then return jsonb_build_object('ok', false, 'error', 'already_decided'); end if;
+
+  if v_outcome <> 'drop' then
+    -- the action is against the other side of the chat from the person who reported it
+    select case when v_rep.reporter_role = 'customer' then s.owner_id else c.customer_id end into v_reported
+      from public.axon_conversations c join public.axon_stores s on s.id = c.store_id
+     where c.id = v_rep.conversation_id;
+    v_res := public.axon_admin_moderate(p_code, 'sanction', jsonb_build_object(
+      'user_id', v_reported, 'kind', v_outcome, 'days', p_args ->> 'days', 'reason', p_args ->> 'reason'));
+    if not coalesce((v_res ->> 'ok')::boolean, false) then return v_res; end if;
+  end if;
+
+  v_status := case when v_outcome = 'drop' then 'dismissed' else 'closed' end;
+  update public.axon_chat_reports
+     set status = v_status, outcome = v_outcome, reply = v_reply,
+         decided_at = coalesce(decided_at, now()), closed_at = now()
+   where id = v_id;
+  insert into public.axon_chat_audit (report_id, action, detail)
+  values (v_id, v_status, case when v_outcome = 'drop' then 'charges dropped' else 'action taken: ' || v_outcome end);
+  return jsonb_build_object('ok', true, 'data', jsonb_build_object(
+    'id', v_id, 'status', v_status, 'outcome', v_outcome, 'sanction_id', v_res -> 'data' ->> 'id'));
+end $$;
+revoke all on function public.axon_admin_report(text, jsonb) from public;
+grant execute on function public.axon_admin_report(text, jsonb) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Visits: someone shopping inside a shop gives a full name, a phone
+-- number and an email. When they leave, the account and the email are
+-- erased. The shop keeps its copy of a paid receipt, with name and number.
+-- ---------------------------------------------------------------------
+create table if not exists public.axon_visits (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  email text not null check (char_length(email) between 5 and 254),
+  created_at timestamptz not null default now()
+);
+alter table public.axon_visits enable row level security;
+revoke all on public.axon_visits from public, anon, authenticated;
+
+-- Where the receipt of an order still has to go. The address is kept here only for a visitor,
+-- only until the receipt is sent, and never longer than a day. Neither side of the app can read it.
+create table if not exists public.axon_receipt_mail (
+  order_id uuid primary key references public.axon_orders (id) on delete cascade,
+  email text not null default '',
+  claimed_at timestamptz,
+  sent_at timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.axon_receipt_mail enable row level security;
+revoke all on public.axon_receipt_mail from public, anon, authenticated;
+
+create or replace function public.axon_visit_open(p_user uuid, p_email text) returns void
+language sql security definer set search_path = public, pg_temp as $$
+  insert into public.axon_visits (user_id, email) values (p_user, lower(trim(p_email)))
+$$;
+
+create or replace function public.axon_receipt_mail_for_order() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into public.axon_receipt_mail (order_id, email)
+  select new.id, v.email from public.axon_visits v where v.user_id = new.customer_id
+  on conflict (order_id) do nothing;
+  return new;
+end $$;
+drop trigger if exists axon_orders_receipt_mail on public.axon_orders;
+create trigger axon_orders_receipt_mail after insert on public.axon_orders
+  for each row execute function public.axon_receipt_mail_for_order();
+
+-- A visitor's review stays with the business, no longer tied to anyone, when the visitor is erased.
+-- (Someone who deletes a real account still takes their reviews with them.)
+alter table public.axon_reviews alter column customer_id drop not null;
+
+create or replace function public.axon_store_rating_refresh(p_store uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.axon_stores s
+     set rating_avg = coalesce((select round(avg(l.rating)::numeric, 2) from (
+                                  select distinct on (coalesce(r.customer_id, r.id)) r.rating, r.hidden_at
+                                    from public.axon_reviews r where r.store_id = p_store
+                                   order by coalesce(r.customer_id, r.id), r.updated_at desc) l where l.hidden_at is null), 0),
+         rating_count = (select count(*) from (
+                           select distinct on (coalesce(r.customer_id, r.id)) r.hidden_at
+                             from public.axon_reviews r where r.store_id = p_store
+                            order by coalesce(r.customer_id, r.id), r.updated_at desc) l where l.hidden_at is null)
+   where s.id = p_store;
+end $$;
+
+create or replace function public.axon_store_reviews(p_store uuid, p_limit int default 30, p_before timestamptz default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_limit int := least(greatest(coalesce(p_limit, 30), 1), 100);
+  s public.axon_stores;
+  v_list jsonb;
+  v_stars jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into s from public.axon_stores where id = p_store;
+  if not found or not (s.owner_id = auth.uid() or public.axon_owner_visible(s.owner_id)) then
+    raise exception 'Store not found';
+  end if;
+  select coalesce(jsonb_object_agg(g.n::text, coalesce(c.k, 0)), '{}'::jsonb) into v_stars
+    from generate_series(1, 5) g(n)
+    left join (select l.rating, count(*) as k from (
+                 select distinct on (coalesce(r.customer_id, r.id)) r.rating, r.hidden_at from public.axon_reviews r
+                  where r.store_id = p_store order by coalesce(r.customer_id, r.id), r.updated_at desc) l
+                where l.hidden_at is null
+                group by l.rating) c on c.rating = g.n;
+  select coalesce(jsonb_agg(t.j order by t.at desc), '[]'::jsonb) into v_list
+  from (
+    select r.created_at as at,
+           jsonb_build_object('id', r.id, 'rating', r.rating, 'comment', r.comment, 'created_at', r.created_at,
+                              'name', coalesce(nullif(split_part(trim(p.full_name), ' ', 1), ''), 'A customer')) as j
+      from (select distinct on (coalesce(x.customer_id, x.id)) x.* from public.axon_reviews x
+             where x.store_id = p_store order by coalesce(x.customer_id, x.id), x.updated_at desc) r
+      left join public.axon_profiles p on p.id = r.customer_id
+     where r.hidden_at is null and r.created_at < coalesce(p_before, 'infinity'::timestamptz)
+     order by r.created_at desc limit v_limit
+  ) t;
+  return jsonb_build_object('rating_avg', s.rating_avg, 'rating_count', s.rating_count, 'stars', v_stars, 'reviews', v_list);
+end $$;
+
+-- Erases one visitor: the account, the name and the email. Only ever a visitor's account.
+create or replace function public.axon_visit_erase(p_user uuid) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from public.axon_visits where user_id = p_user) then return false; end if;
+  update public.axon_orders
+     set delivery_address = '', notes = '', customer_code = '',
+         customer_name = case when payment_status = 'approved' or pay_ref <> '' then customer_name else 'Walk-in customer' end,
+         customer_phone = case when payment_status = 'approved' or pay_ref <> '' then customer_phone else '' end
+   where customer_id = p_user;
+  update public.axon_reviews set customer_id = null where customer_id = p_user;
+  update public.axon_feedback set contact_name = '', contact_email = '', user_id = null where user_id = p_user;
+  delete from auth.users where id = p_user;
+  return true;
+end $$;
+
+-- "Log out" for a visitor.
+create or replace function public.axon_visit_leave() returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then return false; end if;
+  return public.axon_visit_erase(auth.uid());
+end $$;
+
+-- For visitors who walked away without logging out. Run by the email helper every hour.
+create or replace function public.axon_visit_sweep() returns int
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v record;
+  v_n int := 0;
+begin
+  -- shoppers who left without paying: their items go back on the shelf
+  with gone as (
+    update public.axon_orders set status = 'cancelled'
+     where in_shop and status = 'placed' and payment_status = 'awaiting' and pay_ref = ''
+       and created_at < now() - interval '24 hours'
+    returning id)
+  update public.axon_products p set stock = p.stock + x.qty
+    from (select i.product_id, sum(i.qty) as qty from public.axon_order_items i join gone g on g.id = i.order_id
+           where i.product_id is not null group by i.product_id) x
+   where p.id = x.product_id and p.track_stock;
+  for v in select user_id from public.axon_visits where created_at < now() - interval '12 hours' limit 500 loop
+    if public.axon_visit_erase(v.user_id) then v_n := v_n + 1; end if;
+  end loop;
+  update public.axon_receipt_mail m set email = ''
+   where m.email <> '' and (m.created_at < now() - interval '24 hours'
+      or exists (select 1 from public.axon_orders o where o.id = m.order_id and o.status = 'cancelled'));
+  return v_n;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- The receipt is emailed once the shop confirms the money. A claim is
+-- taken before sending, so two askers never send two emails.
+-- ---------------------------------------------------------------------
+create or replace function public.axon_receipt_mail_claim(p_order uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  r public.axon_receipts;
+  m public.axon_receipt_mail;
+  p public.axon_profiles;
+  v_email text;
+begin
+  select * into o from public.axon_orders where id = p_order for update;
+  if not found or o.status = 'cancelled' or o.payment_status <> 'approved' then
+    return jsonb_build_object('state', 'not_paid');
+  end if;
+  insert into public.axon_receipt_mail (order_id) values (o.id) on conflict (order_id) do nothing;
+  select * into m from public.axon_receipt_mail where order_id = o.id for update;
+  if m.sent_at is not null then return jsonb_build_object('state', 'sent'); end if;
+  if m.claimed_at > now() - interval '2 minutes' then return jsonb_build_object('state', 'busy'); end if;
+  select * into p from public.axon_profiles where id = o.customer_id;
+  v_email := case when m.email <> '' then m.email when p.id is not null and not p.walkin then p.email else '' end;
+  if coalesce(v_email, '') = '' or coalesce(o.payment_approved_at, o.created_at) < now() - interval '3 days' then
+    return jsonb_build_object('state', 'no_email');
+  end if;
+  update public.axon_receipt_mail set claimed_at = now() where order_id = o.id;
+  select * into r from public.axon_receipts where order_id = o.id;
+  return jsonb_build_object('state', 'send', 'email', v_email, 'name', o.customer_name,
+    'receipt', public.axon_receipt_json(r));
+end $$;
+
+create or replace function public.axon_receipt_mail_done(p_order uuid, p_sent boolean) returns void
+language sql security definer set search_path = public, pg_temp as $$
+  update public.axon_receipt_mail
+     set sent_at = case when p_sent then now() end, claimed_at = null,
+         email = case when p_sent then '' else email end
+   where order_id = p_order
+$$;
+
+-- Paid orders whose receipt has not gone out yet, for the hourly run.
+create or replace function public.axon_receipt_mail_due(p_limit int default 20) returns setof uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  select o.id
+    from public.axon_orders o
+    left join public.axon_receipt_mail m on m.order_id = o.id
+    left join public.axon_profiles p on p.id = o.customer_id
+   where o.payment_status = 'approved' and o.status <> 'cancelled'
+     and o.payment_approved_at > now() - interval '3 days'
+     and m.sent_at is null
+     and (coalesce(m.email, '') <> '' or (p.id is not null and not p.walkin and p.email <> ''))
+   order by o.payment_approved_at
+   limit least(greatest(coalesce(p_limit, 20), 1), 100)
+$$;
+
+revoke all on function
+  public.axon_chat_no_walkins(), public.axon_visit_open(uuid, text), public.axon_receipt_mail_for_order(),
+  public.axon_visit_erase(uuid), public.axon_visit_leave(), public.axon_visit_sweep(),
+  public.axon_receipt_mail_claim(uuid), public.axon_receipt_mail_done(uuid, boolean), public.axon_receipt_mail_due(int)
+  from public, anon, authenticated;
+grant execute on function public.axon_visit_leave() to authenticated;
+grant execute on function public.axon_visit_open(uuid, text), public.axon_visit_sweep(),
+  public.axon_receipt_mail_claim(uuid), public.axon_receipt_mail_done(uuid, boolean), public.axon_receipt_mail_due(int)
+  to service_role;
+
+-- ---------------------------------------------------------------------
+-- Placing an order: a visitor is asked for no phone number, and nothing
+-- is written in any chat.
+-- ---------------------------------------------------------------------
+create or replace function public.axon_place_order(
+  p_store uuid, p_items jsonb, p_pay_method text,
+  p_name text, p_phone text, p_notes text default '',
+  p_fulfilment text default 'pickup', p_address text default ''
+) returns public.axon_orders
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_store public.axon_stores;
+  v_profile public.axon_profiles;
+  v_order public.axon_orders;
+  v_item jsonb;
+  v_prod public.axon_products;
+  v_qty numeric;
+  v_total numeric := 0;
+  v_fee numeric := 0;
+  v_fulfilment text;
+  v_name text := trim(coalesce(p_name, ''));
+  v_phone text := trim(coalesce(p_phone, ''));
+  v_address text := trim(coalesce(p_address, ''));
+begin
+  if auth.uid() is null then raise exception 'Sign in to place an order'; end if;
+  select * into v_profile from public.axon_profiles where id = auth.uid() and role = 'customer';
+  if not found then raise exception 'Only customer accounts can place orders'; end if;
+  select * into v_store from public.axon_stores where id = p_store;
+  if not found then raise exception 'Store not found'; end if;
+  if p_pay_method is null or p_pay_method not in ('mpesa', 'cash', 'bank', 'card', 'airtel') then
+    raise exception 'Choose a payment method';
+  end if;
+  if char_length(v_name) < 2 then raise exception 'Enter your name'; end if;
+  if not v_profile.walkin and char_length(v_phone) < 7 then raise exception 'Enter a valid phone number'; end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Your cart is empty';
+  end if;
+  if jsonb_array_length(p_items) > 50 then raise exception 'Too many items in one order'; end if;
+  -- stock is held from the moment of ordering, so one person cannot keep piling up orders nobody pays for
+  if (select count(*) from public.axon_orders
+       where customer_id = auth.uid() and store_id = p_store and status = 'placed' and payment_status = 'awaiting') >= 10 then
+    raise exception 'You already have 10 orders here waiting for payment. Pay for one or cancel one first.';
+  end if;
+
+  -- People who joined in the shop collect their order there.
+  v_fulfilment := case when v_profile.walkin then 'pickup' else coalesce(nullif(p_fulfilment, ''), 'pickup') end;
+  if v_fulfilment not in ('pickup', 'delivery') then raise exception 'Choose pickup or delivery'; end if;
+  if v_fulfilment = 'delivery' then
+    if v_store.delivery_mode = 'none' then
+      raise exception 'This business does not deliver. Please collect your order from the shop.';
+    end if;
+    if char_length(v_address) < 5 then raise exception 'Enter the place to deliver to'; end if;
+    if v_store.delivery_pay = 'before' and p_pay_method = 'cash' then
+      raise exception 'This shop asks for payment before delivery. Choose a way to pay now.';
+    end if;
+    if v_store.delivery_pay = 'on_delivery' and p_pay_method <> 'cash' then
+      raise exception 'This shop is paid when the goods arrive. Choose pay on delivery.';
+    end if;
+  else
+    v_address := '';
+  end if;
+
+  insert into public.axon_orders
+    (code, store_id, customer_id, customer_name, customer_phone, pay_method, notes, currency,
+     fulfilment, delivery_address, customer_code, in_shop)
+  values
+    (public.axon_code('ORD'), p_store, auth.uid(), left(v_name, 80), left(v_phone, 30),
+     p_pay_method, left(trim(coalesce(p_notes, '')), 500), v_store.currency,
+     v_fulfilment, left(v_address, 300), coalesce(v_profile.customer_code, ''), v_profile.walkin)
+  returning * into v_order;
+
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    v_qty := (v_item ->> 'qty')::numeric;
+    if v_qty is null or v_qty <= 0 then raise exception 'Invalid quantity'; end if;
+
+    select * into v_prod from public.axon_products
+     where id = (v_item ->> 'product_id')::uuid and store_id = p_store and active
+     for update;
+    if not found then raise exception 'An item in your cart is no longer available'; end if;
+
+    if v_prod.track_stock then
+      if v_prod.stock < v_qty then
+        raise exception '% does not have enough in stock. Please lower the amount or remove it.', v_prod.name;
+      end if;
+      update public.axon_products set stock = stock - v_qty where id = v_prod.id;
+    end if;
+
+    insert into public.axon_order_items (order_id, product_id, name, unit, image_url, price, qty)
+    values (v_order.id, v_prod.id, v_prod.name, v_prod.unit, v_prod.image_url, v_prod.price, v_qty);
+    v_total := v_total + round(v_prod.price * v_qty, 2);
+  end loop;
+
+  if v_fulfilment = 'delivery' then
+    v_fee := case v_store.delivery_mode
+      when 'paid' then case when v_store.delivery_free_over > 0 and v_total >= v_store.delivery_free_over
+                            then 0 else v_store.delivery_fee end
+      else 0 end;
+  end if;
+
+  update public.axon_orders set total = v_total + v_fee, delivery_fee = v_fee
+   where id = v_order.id returning * into v_order;
+  return v_order;
+end $$;
+drop function if exists public.axon_chat_order_note(uuid);
+
+-- ---------------------------------------------------------------------
+-- Following an order: the steps it goes through, proof of delivery,
+-- payment codes and returns.
+-- ---------------------------------------------------------------------
+alter table public.axon_stores add column if not exists return_days int not null default 0;
+alter table public.axon_stores add column if not exists return_note text not null default '';
+alter table public.axon_stores drop constraint if exists axon_stores_return_check;
+alter table public.axon_stores add constraint axon_stores_return_check
+  check (return_days between 0 and 90 and char_length(return_note) <= 300);
+grant insert (return_days, return_note) on public.axon_stores to authenticated;
+grant update (return_days, return_note) on public.axon_stores to authenticated;
+
+alter table public.axon_orders add column if not exists stage text not null default 'placed';
+alter table public.axon_orders drop constraint if exists axon_orders_stage_check;
+alter table public.axon_orders add constraint axon_orders_stage_check
+  check (stage in ('placed', 'preparing', 'ready', 'out', 'done'));
+alter table public.axon_orders add column if not exists pay_ref text not null default '';
+-- the shop's return policy as it was on the day of the purchase
+alter table public.axon_orders add column if not exists return_days int not null default 0;
+-- what the buyer says they paid, for the shop to check against its own statement
+alter table public.axon_orders add column if not exists pay_name text not null default '';
+alter table public.axon_orders add column if not exists pay_amount numeric(14, 2);
+alter table public.axon_orders add column if not exists pay_note text not null default '';
+-- each shop says when deliveries are paid: before they leave, on arrival, or either
+alter table public.axon_stores add column if not exists delivery_pay text not null default 'either';
+alter table public.axon_stores drop constraint if exists axon_stores_delivery_pay_check;
+alter table public.axon_stores add constraint axon_stores_delivery_pay_check
+  check (delivery_pay in ('before', 'on_delivery', 'either'));
+grant insert (delivery_pay) on public.axon_stores to authenticated;
+grant update (delivery_pay) on public.axon_stores to authenticated;
+-- true when this order had to be paid before it could be sent out
+alter table public.axon_orders add column if not exists pay_first boolean not null default false;
+-- one transaction message cannot pay for two orders
+create unique index if not exists axon_orders_payref_idx
+  on public.axon_orders (pay_method, pay_ref) where pay_ref <> '' and status <> 'cancelled';
+
+create table if not exists public.axon_order_events (
+  id bigint generated always as identity primary key,
+  order_id uuid not null references public.axon_orders (id) on delete cascade,
+  step text not null,
+  note text not null default '',
+  at timestamptz not null default now()
+);
+create unique index if not exists axon_order_events_once
+  on public.axon_order_events (order_id, step) where step not in ('payment_sent', 'payment_rejected');
+alter table public.axon_order_events enable row level security;
+revoke all on public.axon_order_events from public, anon, authenticated;
+grant select on public.axon_order_events to authenticated;
+drop policy if exists axon_order_events_select on public.axon_order_events;
+create policy axon_order_events_select on public.axon_order_events for select to authenticated using (
+  exists (select 1 from public.axon_orders o
+           where o.id = order_id and (o.customer_id = auth.uid() or public.axon_is_owner(o.store_id))));
+
+-- Only the buyer can read the delivery code: the shop learns it at the door.
+create table if not exists public.axon_delivery_codes (
+  order_id uuid primary key references public.axon_orders (id) on delete cascade,
+  code text not null,
+  failed int not null default 0
+);
+alter table public.axon_delivery_codes enable row level security;
+revoke all on public.axon_delivery_codes from public, anon, authenticated;
+grant select (order_id, code) on public.axon_delivery_codes to authenticated;
+drop policy if exists axon_delivery_codes_select on public.axon_delivery_codes;
+create policy axon_delivery_codes_select on public.axon_delivery_codes for select to authenticated using (
+  exists (select 1 from public.axon_orders o where o.id = order_id and o.customer_id = auth.uid()));
+
+create or replace function public.axon_order_stage() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if tg_op = 'INSERT' then
+    select return_days, delivery_pay = 'before' and new.fulfilment = 'delivery'
+      into new.return_days, new.pay_first from public.axon_stores where id = new.store_id;
+    new.return_days := coalesce(new.return_days, 0);
+    new.pay_first := coalesce(new.pay_first, false);
+  end if;
+  if new.status = 'complete' then new.stage := 'done'; end if;
+  if tg_op = 'UPDATE' then
+    if new.pay_first and old.payment_status <> 'approved' and new.status <> 'cancelled'
+       and ((new.stage in ('out', 'done') and old.stage not in ('out', 'done'))
+            or (new.status = 'complete' and old.status <> 'complete')) then
+      raise exception 'Confirm the payment first. This order is paid before delivery.';
+    end if;
+    if new.payment_status = 'approved' then new.pay_note := ''; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists axon_orders_stage on public.axon_orders;
+create trigger axon_orders_stage before insert or update on public.axon_orders
+  for each row execute function public.axon_order_stage();
+
+-- Every step is written down as it happens, whichever screen caused it.
+create or replace function public.axon_order_trail() returns trigger
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.axon_order_events (order_id, step, at) values (new.id, 'placed', new.created_at) on conflict do nothing;
+    if new.fulfilment = 'delivery' then
+      insert into public.axon_delivery_codes (order_id, code)
+      values (new.id, lpad((('x' || encode(extensions.gen_random_bytes(3), 'hex'))::bit(24)::int % 1000000)::text, 6, '0'))
+      on conflict do nothing;
+    end if;
+    return new;
+  end if;
+  if new.payment_status = 'approved' and old.payment_status is distinct from 'approved' then
+    insert into public.axon_order_events (order_id, step) values (new.id, 'paid') on conflict do nothing;
+  end if;
+  if new.stage <> 'placed' and new.stage <> old.stage then
+    insert into public.axon_order_events (order_id, step) values (new.id, new.stage) on conflict do nothing;
+  end if;
+  if new.status = 'cancelled' and old.status <> 'cancelled' then
+    insert into public.axon_order_events (order_id, step) values (new.id, 'cancelled') on conflict do nothing;
+  end if;
+  return new;
+end $$;
+drop trigger if exists axon_orders_trail on public.axon_orders;
+create trigger axon_orders_trail after insert or update on public.axon_orders
+  for each row execute function public.axon_order_trail();
+
+-- Orders made before this version get the steps we know about.
+insert into public.axon_order_events (order_id, step, at)
+select id, 'placed', created_at from public.axon_orders on conflict do nothing;
+insert into public.axon_order_events (order_id, step, at)
+select id, 'paid', payment_approved_at from public.axon_orders where payment_approved_at is not null on conflict do nothing;
+insert into public.axon_order_events (order_id, step, at)
+select id, 'done', updated_at from public.axon_orders where status = 'complete' on conflict do nothing;
+update public.axon_orders set stage = 'done' where status = 'complete' and stage <> 'done';
+
+-- The shop moves an order forward. Steps may be skipped, never undone.
+-- A wrong delivery code is answered, not raised, so that wrong tries are counted.
+create or replace function public.axon_order_advance(p_order uuid, p_stage text, p_delivery_code text default null)
+returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  d public.axon_delivery_codes;
+  v_code text := regexp_replace(coalesce(p_delivery_code, ''), '[^0-9]', '', 'g');
+  v_note text := '';
+  v_order_of constant text[] := array['placed', 'preparing', 'ready', 'out', 'done'];
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into o from public.axon_orders where id = p_order for update;
+  if not found then raise exception 'Order not found'; end if;
+  if not public.axon_is_owner(o.store_id) then raise exception 'Not allowed'; end if;
+  if o.status in ('complete', 'cancelled') then raise exception 'This order is already closed'; end if;
+  if p_stage is null or p_stage not in ('preparing', 'ready', 'out', 'done') then raise exception 'Unknown step'; end if;
+  if (p_stage = 'ready' and o.fulfilment = 'delivery') or (p_stage = 'out' and o.fulfilment <> 'delivery') then
+    raise exception 'That step does not fit this order';
+  end if;
+  if array_position(v_order_of, p_stage) <= array_position(v_order_of, o.stage) then
+    raise exception 'This order is already past that step';
+  end if;
+
+  if p_stage <> 'done' then
+    update public.axon_orders set stage = p_stage, status = 'processing' where id = o.id;
+    return jsonb_build_object('status', 'ok');
+  end if;
+
+  if o.fulfilment = 'delivery' then
+    select * into d from public.axon_delivery_codes where order_id = o.id for update;
+    if found and v_code <> '' then
+      if d.failed >= 5 then return jsonb_build_object('status', 'locked'); end if;
+      if d.code <> v_code then
+        update public.axon_delivery_codes set failed = failed + 1 where order_id = o.id;
+        return jsonb_build_object('status', 'bad_code');
+      end if;
+      v_note := 'Confirmed with the delivery code';
+    else
+      v_note := 'Marked by the shop without the delivery code';
+    end if;
+  end if;
+  perform public.axon_set_order_status(o.id, 'complete');
+  update public.axon_order_events set note = v_note where order_id = o.id and step = 'done';
+  return jsonb_build_object('status', 'ok');
+end $$;
+
+-- The buyer types in the code, amount and name from their payment, so the shop can match it.
+create or replace function public.axon_order_payment_ref(p_order uuid, p_ref text, p_amount numeric, p_name text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  v_ref text := upper(regexp_replace(coalesce(p_ref, ''), '[^A-Za-z0-9]', '', 'g'));
+  v_name text := left(trim(coalesce(p_name, '')), 80);
+  v_amount numeric := round(p_amount, 2);
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into o from public.axon_orders where id = p_order for update;
+  if not found or o.customer_id is distinct from auth.uid() then raise exception 'Order not found'; end if;
+  if o.status = 'cancelled' or o.payment_status = 'approved' then
+    raise exception 'This order does not need a payment code';
+  end if;
+  -- "cash" on a delivery means pay on arrival, which may still be by phone at the door
+  if o.pay_method = 'cash' and o.fulfilment <> 'delivery' then raise exception 'Cash payments have no transaction code'; end if;
+  if char_length(v_ref) < 8 or char_length(v_ref) > 30 or v_ref !~ '[0-9]' then
+    raise exception 'Enter the transaction code from your payment message';
+  end if;
+  if v_amount is null or v_amount <= 0 or v_amount >= 1000000000000 then raise exception 'Enter the amount you paid'; end if;
+  if char_length(v_name) < 2 then raise exception 'Enter the name you paid with'; end if;
+  begin
+    update public.axon_orders set pay_ref = v_ref, pay_amount = v_amount, pay_name = v_name, pay_note = '' where id = o.id;
+  exception when unique_violation then
+    return jsonb_build_object('status', 'used');
+  end;
+  insert into public.axon_order_events (order_id, step, note) values (o.id, 'payment_sent', v_ref || ', ' || v_amount);
+  return jsonb_build_object('status', 'ok');
+end $$;
+
+-- The shop looked and could not find that money. The buyer is told why and can send it again.
+create or replace function public.axon_order_payment_reject(p_order uuid, p_note text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  v_note text := left(trim(coalesce(p_note, '')), 300);
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if public.axon_standing(auth.uid()) <> 'good' then raise exception 'Your account cannot do this right now.'; end if;
+  select * into o from public.axon_orders where id = p_order for update;
+  if not found then raise exception 'Order not found'; end if;
+  if not public.axon_is_owner(o.store_id) then raise exception 'Not allowed'; end if;
+  if o.status = 'cancelled' or o.payment_status = 'approved' or o.pay_ref = '' then
+    raise exception 'There is no payment waiting to be checked';
+  end if;
+  if char_length(v_note) < 5 then raise exception 'Tell the customer what is wrong'; end if;
+  update public.axon_orders set pay_ref = '', pay_amount = null, pay_note = v_note where id = o.id;
+  insert into public.axon_order_events (order_id, step, note) values (o.id, 'payment_rejected', o.pay_ref || ': ' || v_note);
+end $$;
+
+create table if not exists public.axon_returns (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.axon_orders (id) on delete cascade,
+  items jsonb not null,
+  amount numeric(14, 2) not null,
+  reason text not null,
+  status text not null default 'requested' check (status in ('requested', 'approved', 'rejected', 'refunded')),
+  answer text not null default '',
+  restocked boolean not null default false,
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  refunded_at timestamptz
+);
+create unique index if not exists axon_returns_open on public.axon_returns (order_id) where status in ('requested', 'approved');
+alter table public.axon_returns enable row level security;
+revoke all on public.axon_returns from public, anon, authenticated;
+grant select on public.axon_returns to authenticated;
+drop policy if exists axon_returns_select on public.axon_returns;
+create policy axon_returns_select on public.axon_returns for select to authenticated using (
+  exists (select 1 from public.axon_orders o
+           where o.id = order_id and (o.customer_id = auth.uid() or public.axon_is_owner(o.store_id))));
+
+alter table public.axon_expenses drop constraint if exists axon_expenses_category_check;
+alter table public.axon_expenses add constraint axon_expenses_category_check check (category in (
+  'Rent', 'Wages', 'Stock', 'Utilities', 'Transport', 'Maintenance',
+  'Insurance', 'Taxes', 'Marketing', 'Equipment', 'Refunds', 'Other'));
+
+create or replace function public.axon_return_request(p_order uuid, p_items jsonb, p_reason text) returns uuid
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  i public.axon_order_items;
+  v_item jsonb;
+  v_qty numeric;
+  v_back numeric;
+  v_list jsonb := '[]'::jsonb;
+  v_amount numeric := 0;
+  v_done timestamptz;
+  v_reason text := trim(coalesce(p_reason, ''));
+  v_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if public.axon_standing(auth.uid()) <> 'good' then raise exception 'Your account cannot do this right now.'; end if;
+  select * into o from public.axon_orders where id = p_order for update;
+  if not found or o.customer_id is distinct from auth.uid() then raise exception 'Order not found'; end if;
+  if o.status <> 'complete' then raise exception 'You can ask for a return once you have the items'; end if;
+  if o.return_days <= 0 then raise exception 'This shop did not offer returns when you bought this'; end if;
+  select at into v_done from public.axon_order_events where order_id = o.id and step = 'done';
+  if coalesce(v_done, o.updated_at) + make_interval(days => o.return_days) < now() then
+    raise exception 'The % days for returning this order have passed', o.return_days;
+  end if;
+  if char_length(v_reason) < 5 then raise exception 'Say why you are returning it'; end if;
+  if exists (select 1 from public.axon_returns where order_id = o.id and status in ('requested', 'approved')) then
+    raise exception 'A return for this order is already open';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Choose what to return';
+  end if;
+  for v_item in select jsonb_build_object('item_id', x ->> 'item_id', 'qty', sum((x ->> 'qty')::numeric))
+                  from jsonb_array_elements(p_items) x group by x ->> 'item_id' loop
+    v_qty := (v_item ->> 'qty')::numeric;
+    select * into i from public.axon_order_items where id = (v_item ->> 'item_id')::uuid and order_id = o.id;
+    if not found or v_qty is null or v_qty <= 0 then raise exception 'Choose what to return'; end if;
+    select coalesce(sum((y ->> 'qty')::numeric), 0) into v_back
+      from public.axon_returns r, jsonb_array_elements(r.items) y
+     where r.order_id = o.id and r.status = 'refunded' and y ->> 'item_id' = i.id::text;
+    if v_qty + v_back > i.qty then raise exception 'You cannot return more % than you bought', i.name; end if;
+    v_list := v_list || jsonb_build_array(jsonb_build_object('item_id', i.id, 'name', i.name, 'qty', v_qty, 'price', i.price));
+    v_amount := v_amount + round(i.price * v_qty, 2);
+  end loop;
+  insert into public.axon_returns (order_id, items, amount, reason)
+  values (o.id, v_list, v_amount, left(v_reason, 500)) returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.axon_return_decide(p_return uuid, p_approve boolean, p_answer text default '') returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  r public.axon_returns;
+  v_store uuid;
+  v_answer text := left(trim(coalesce(p_answer, '')), 500);
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if public.axon_standing(auth.uid()) <> 'good' then raise exception 'Your account cannot do this right now.'; end if;
+  select * into r from public.axon_returns where id = p_return for update;
+  if not found then raise exception 'Return not found'; end if;
+  select store_id into v_store from public.axon_orders where id = r.order_id;
+  if not public.axon_is_owner(v_store) then raise exception 'Not allowed'; end if;
+  if r.status <> 'requested' then raise exception 'This return was already answered'; end if;
+  if not coalesce(p_approve, false) and char_length(v_answer) < 5 then
+    raise exception 'Tell the customer why you cannot take it back';
+  end if;
+  update public.axon_returns set status = case when p_approve then 'approved' else 'rejected' end,
+         answer = v_answer, decided_at = now() where id = r.id;
+end $$;
+
+-- The goods are back and the shop has given the money back (AXON only records it).
+create or replace function public.axon_return_refund(p_return uuid, p_restock boolean default true) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  r public.axon_returns;
+  o public.axon_orders;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  select * into r from public.axon_returns where id = p_return for update;
+  if not found then raise exception 'Return not found'; end if;
+  select * into o from public.axon_orders where id = r.order_id;
+  if not public.axon_is_owner(o.store_id) then raise exception 'Not allowed'; end if;
+  if r.status <> 'approved' then raise exception 'Approve the return first'; end if;
+  if coalesce(p_restock, false) then
+    update public.axon_products p set stock = p.stock + x.qty
+      from (select i.product_id, sum((y ->> 'qty')::numeric) as qty
+              from jsonb_array_elements(r.items) y
+              join public.axon_order_items i on i.id = (y ->> 'item_id')::uuid
+             where i.product_id is not null group by i.product_id) x
+     where p.id = x.product_id and p.track_stock;
+  end if;
+  if r.amount > 0 then
+    insert into public.axon_expenses (store_id, category, description, payee, amount, spent_on)
+    values (o.store_id, 'Refunds', 'Return on order ' || o.code, o.customer_name, r.amount, current_date);
+  end if;
+  -- a refunded receipt must not walk goods out of the door
+  update public.axon_receipts set passed_at = coalesce(passed_at, now()) where order_id = o.id;
+  update public.axon_returns set status = 'refunded', restocked = coalesce(p_restock, false), refunded_at = now()
+   where id = r.id;
+end $$;
+
+-- Who to nudge about an order: the other side, once for each new state.
+create table if not exists public.axon_order_pushes (
+  order_id uuid not null references public.axon_orders (id) on delete cascade,
+  key text not null,
+  primary key (order_id, key)
+);
+alter table public.axon_order_pushes enable row level security;
+revoke all on public.axon_order_pushes from public, anon, authenticated;
+
+create or replace function public.axon_order_push_targets(p_order uuid, p_caller uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  o public.axon_orders;
+  s public.axon_stores;
+  r public.axon_returns;
+  v_key text;
+  v_body text;
+  v_to uuid;
+  v_role text;
+  v_tokens text[];
+begin
+  select * into o from public.axon_orders where id = p_order;
+  if not found then return null; end if;
+  select * into s from public.axon_stores where id = o.store_id;
+  select * into r from public.axon_returns where order_id = o.id order by created_at desc limit 1;
+  if p_caller is not distinct from o.customer_id then
+    v_to := s.owner_id; v_role := 'owner';
+    if r.id is not null and r.status = 'requested' then
+      v_key := 'return:' || r.id; v_body := 'A return was requested on order ' || o.code;
+    elsif o.status = 'cancelled' then
+      v_key := 'cancelled'; v_body := 'Order ' || o.code || ' was cancelled by the customer';
+    elsif o.pay_ref <> '' and o.payment_status <> 'approved' then
+      v_key := 'ref:' || (select count(*) from public.axon_order_events where order_id = o.id and step = 'payment_sent');
+      v_body := 'Check a payment for order ' || o.code;
+    else
+      v_key := 'new'; v_body := 'New order ' || o.code;
+    end if;
+  elsif p_caller = s.owner_id and o.customer_id is not null then
+    v_to := o.customer_id; v_role := 'customer';
+    if r.id is not null then
+      v_key := 'return:' || r.id || ':' || r.status;
+      v_body := 'Your return on order ' || o.code || case r.status
+        when 'approved' then ' was approved' when 'rejected' then ' was declined'
+        when 'refunded' then ' was refunded' else ' was received' end;
+    elsif o.pay_note <> '' and o.payment_status <> 'approved' and o.status = 'placed' then
+      v_key := 'rejected:' || (select count(*) from public.axon_order_events where order_id = o.id and step = 'payment_rejected');
+      v_body := 'Order ' || o.code || ': the shop could not confirm your payment';
+    else
+      v_key := o.status || ':' || o.stage || ':' || o.payment_status;
+      v_body := 'Order ' || o.code || case
+        when o.status = 'cancelled' then ' was cancelled by the shop'
+        when o.status = 'complete' then case when o.fulfilment = 'delivery' then ' was delivered' else ' was collected' end
+        when o.stage = 'out' then ' is on its way'
+        when o.stage = 'ready' then ' is ready for pickup'
+        when o.stage = 'preparing' then ' is being prepared'
+        when o.payment_status = 'approved' then ': payment confirmed'
+        else ' was updated' end;
+    end if;
+  else
+    return null;
+  end if;
+  insert into public.axon_order_pushes (order_id, key) values (o.id, v_key) on conflict do nothing;
+  if not found then return null; end if;
+  select coalesce(array_agg(token), '{}') into v_tokens from public.axon_push_tokens where user_id = v_to;
+  return jsonb_build_object('tokens', to_jsonb(v_tokens), 'title', left(s.name, 80), 'body', v_body,
+    'order_id', o.id, 'store_id', s.id, 'role', v_role);
+end $$;
+
+revoke all on function public.axon_order_stage(), public.axon_order_trail(),
+  public.axon_order_push_targets(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.axon_order_push_targets(uuid, uuid) to service_role;
+revoke all on function public.axon_order_advance(uuid, text, text), public.axon_order_payment_ref(uuid, text, numeric, text),
+  public.axon_order_payment_reject(uuid, text),
+  public.axon_return_request(uuid, jsonb, text), public.axon_return_decide(uuid, boolean, text),
+  public.axon_return_refund(uuid, boolean) from public, anon;
+grant execute on function public.axon_order_advance(uuid, text, text), public.axon_order_payment_ref(uuid, text, numeric, text),
+  public.axon_order_payment_reject(uuid, text),
+  public.axon_return_request(uuid, jsonb, text), public.axon_return_decide(uuid, boolean, text),
+  public.axon_return_refund(uuid, boolean) to authenticated;
+
+-- A busy shop shares one internet connection, so visits have their own, higher limit.
+alter table public.axon_walkin_hits drop constraint if exists axon_walkin_hits_kind_check;
+alter table public.axon_walkin_hits add constraint axon_walkin_hits_kind_check check (kind in ('enter', 'new', 'visit'));
+create or replace function public.axon_walkin_hit(p_ip text, p_kind text) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_limit int := case p_kind when 'new' then 15 when 'visit' then 200 else 60 end;
+  v_n int;
+begin
+  delete from public.axon_walkin_hits where at < now() - interval '1 day';
+  select count(*) into v_n from public.axon_walkin_hits
+   where ip = coalesce(p_ip, '') and kind = p_kind and at > now() - interval '1 hour';
+  if v_n >= v_limit then return false; end if;
+  insert into public.axon_walkin_hits (ip, kind) values (coalesce(p_ip, ''), p_kind);
+  return true;
 end $$;

@@ -1,5 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React from 'react';
+import { useSession } from '../../state/session';
 import { loadReceipt } from '../../lib/receipt';
 import { useData } from '../../lib/useData';
 import type { RootParams } from '../../nav/types';
@@ -11,7 +12,8 @@ type Props = NativeStackScreenProps<RootParams, 'Receipt'>;
 
 export function ReceiptScreen({ route }: Props) {
   const { orderId, saleId } = route.params;
-  const q = useData(() => loadReceipt({ orderId, saleId }), [orderId, saleId]);
+  const visitor = useSession((s) => !!s.profile?.walkin);
+  const q = useData(() => loadReceipt({ orderId, saleId }, !visitor), [orderId, saleId]);
   return (
     <Screen onRefresh={q.refresh} refreshing={q.refreshing}>
       <Header title="Receipt" />

@@ -48,18 +48,18 @@ export function DashboardScreen() {
             </Text>
             {store.verified ? <VerifiedTick size={20} /> : null}
           </Row>
-          <Text v="small" numberOfLines={1}>
-            {storeKindLabel(store.kind)}
-            {store.location ? ` / ${store.location}` : ''}
-          </Text>
           <Pressable
             onPress={() => nav.navigate('Reviews', { storeId: store.id, storeName: store.name })}
             accessibilityRole="button"
             accessibilityLabel="See your reviews"
             hitSlop={6}
           >
-            <RatingLine avg={store.rating_avg} count={store.rating_count} size={14} empty="No reviews yet" />
+            <RatingLine avg={store.rating_avg} count={store.rating_count} size={14} />
           </Pressable>
+          <Text v="small" numberOfLines={1}>
+            {storeKindLabel(store.kind)}
+            {store.location ? ` / ${store.location}` : ''}
+          </Text>
         </View>
       </Row>
 

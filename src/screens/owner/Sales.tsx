@@ -1,13 +1,15 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
+import { emailReceipt, nudgeOrder } from '../../api/orders';
 import { approvePayment, deleteSale, setOrderStatus } from '../../api/owner';
-import { ORDER_STATUS_LABEL, payLabel } from '../../lib/content';
+import { ORDER_STATUS_LABEL, payLabel, onArrival } from '../../lib/content';
 import { customerKey, groupCustomers } from '../../lib/customers';
 import { friendly } from '../../lib/errors';
 import { formatDateTime, money, num, timeAgo } from '../../lib/format';
 import { openLink } from '../../lib/links';
 import { toast } from '../../lib/toast';
+import { openReturn, orderTrail } from '../../lib/trail';
 import { discardQueued, isQueuedRow, listProducts, listSales, listStoreOrders } from '../../lib/ownerData';
 import { useData } from '../../lib/useData';
 import type { OwnerNav, OwnerTabParams } from '../../nav/types';
@@ -26,10 +28,12 @@ import { ProductImage, stockInfo } from '../../ui/Product';
 import { Sheet } from '../../ui/Sheet';
 import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
+import { Trail } from '../../ui/Trail';
+import { OwnerOrderSteps } from './OwnerOrderSteps';
 import { SellSheet } from './SellSheet';
 
 type Seg = 'log' | 'orders' | 'customers';
-type OrderFilter = 'open' | 'complete' | 'cancelled' | 'all';
+type OrderFilter = 'open' | 'returns' | 'complete' | 'cancelled' | 'all';
 
 const STATUS_COLOR: Record<OrderStatus, string> = themed(() => ({
   placed: colors.pink,
@@ -100,6 +104,8 @@ export function SalesScreen() {
     setBusyOrder(o.id);
     try {
       await setOrderStatus(o.id, status);
+      if (status === 'complete') void emailReceipt(o.id);
+      void nudgeOrder(o.id);
       bump();
       toast.success(`Order ${o.code} is now ${ORDER_STATUS_LABEL[status].toLowerCase()}.`);
     } catch (e) {
@@ -109,10 +115,24 @@ export function SalesScreen() {
     }
   };
 
-  const approve = async (o: Order) => {
+  /** A claimed amount that differs from the total is never approved by one tap. */
+  const approve = (o: Order) => {
+    if (o.pay_ref && o.pay_amount != null && Number(o.pay_amount) !== Number(o.total)) {
+      Alert.alert('The amounts differ', `They say they paid ${money(o.pay_amount, o.currency)} and the total is ${money(o.total, o.currency)}.`, [
+        { text: 'Go back', style: 'cancel' },
+        { text: 'Approve anyway', onPress: () => void confirmPayment(o) },
+      ]);
+      return;
+    }
+    void confirmPayment(o);
+  };
+
+  const confirmPayment = async (o: Order) => {
     setBusyOrder(o.id);
     try {
       await approvePayment(o.id);
+      void emailReceipt(o.id);
+      void nudgeOrder(o.id);
       bump();
       toast.success(`Payment approved for order ${o.code}. It is now being prepared.`);
     } catch (e) {
@@ -138,10 +158,13 @@ export function SalesScreen() {
   const customers = useMemo(() => groupCustomers(orders.data ?? []), [orders.data]);
   const returning = new Set(customers.filter((c) => c.orders >= 2).map((c) => c.key));
 
+  const returnsWaiting = (orders.data ?? []).filter((o) => openReturn(o)).length;
   const orderList = (orders.data ?? []).filter((o) =>
     orderFilter === 'all'
       ? true
-      : orderFilter === 'open'
+      : orderFilter === 'returns'
+        ? !!openReturn(o)
+        : orderFilter === 'open'
         ? o.status === 'placed' || o.status === 'processing'
         : o.status === orderFilter,
   );
@@ -287,6 +310,7 @@ export function SalesScreen() {
             {(
               [
                 ['open', 'Open'],
+                ['returns', returnsWaiting ? `Returns (${returnsWaiting})` : 'Returns'],
                 ['complete', 'Complete'],
                 ['cancelled', 'Cancelled'],
                 ['all', 'All'],
@@ -310,9 +334,10 @@ export function SalesScreen() {
                 fmt={fmt}
                 returning={returning.has(customerKey(o))}
                 busy={busyOrder === o.id}
-                onApprovePayment={() => void approve(o)}
+                onApprovePayment={() => approve(o)}
                 onComplete={() => void changeStatus(o, 'complete')}
                 onCancel={() => confirmCancel(o)}
+                onChanged={bump}
               />
             ))
           )}
@@ -357,6 +382,7 @@ function OrderCard({
   onApprovePayment,
   onComplete,
   onCancel,
+  onChanged,
 }: {
   o: Order;
   fmt: DateFormat;
@@ -365,6 +391,7 @@ function OrderCard({
   onApprovePayment: () => void;
   onComplete: () => void;
   onCancel: () => void;
+  onChanged: () => void;
 }) {
   const nav = useNavigation<OwnerNav>();
   const c = STATUS_COLOR[o.status];
@@ -427,7 +454,7 @@ function OrderCard({
           </View>
         ) : null}
         <Row justify="space-between" style={{ marginTop: 4 }}>
-          <Text v="small">Pay by {payLabel(o.pay_method)}</Text>
+          <Text v="small">{onArrival(o.pay_method, o.fulfilment) ? 'Pay on delivery' : `Pay by ${payLabel(o.pay_method)}`}</Text>
           <Text v="numSm" color={colors.green}>
             {money(o.total, o.currency)}
           </Text>
@@ -443,8 +470,9 @@ function OrderCard({
         <View style={{ marginTop: 12 }}>
           <Notice tone="warn" icon="clock">
             <Text v="body" color={colors.text}>
-              Payment awaiting your approval: {payLabel(o.pay_method)}, {money(o.total, o.currency)}. Make sure you have received it, then
-              approve.
+              {onArrival(o.pay_method, o.fulfilment)
+                ? `Pay on delivery: ${money(o.total, o.currency)}. Approve once you have the money.`
+                : `Payment awaiting your approval: ${payLabel(o.pay_method)}, ${money(o.total, o.currency)}. Make sure you have received it, then approve.`}
             </Text>
           </Notice>
         </View>
@@ -454,7 +482,10 @@ function OrderCard({
         </View>
       ) : null}
 
-      {o.customer_id ? (
+      {!o.in_shop ? <Trail steps={orderTrail(o)} fmt={fmt} /> : null}
+      <OwnerOrderSteps o={o} onChanged={onChanged} />
+
+      {o.customer_id && !o.in_shop ? (
         <Button
           title="Chat with the customer"
           icon="message-circle"
@@ -472,7 +503,7 @@ function OrderCard({
               <Button title="Approve payment" size="sm" variant="blue" icon="check" onPress={onApprovePayment} loading={busy} />
             </View>
           ) : null}
-          {o.status === 'processing' && !awaiting ? (
+          {o.status === 'processing' && !awaiting && (o.in_shop || (o.fulfilment !== 'delivery' && o.stage !== 'ready')) ? (
             <View style={{ flex: 1, minWidth: 110 }}>
               <Button title="Complete" size="sm" variant="success" onPress={onComplete} loading={busy} />
             </View>

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { claimRole, confirmSignupCode, enterShop as enterShopApi, passwordLogin } from '../api/account';
+import { claimRole, confirmSignupCode, enterShop as enterShopApi, leaveVisit, passwordLogin } from '../api/account';
 import { signInWithProvider, type SocialProvider } from '../api/oauth';
 import { listMyStores } from '../api/owner';
 import { clearCache } from '../lib/cache';
@@ -18,18 +18,6 @@ import { useWishlist } from './wishlist';
 
 const activeKey = (uid: string) => `axon.activeStore.${uid}`;
 const SNAPSHOT_KEY = 'axon.account.v1';
-const WALKIN_KEY = 'axon.walkin.last.v1';
-
-/** The name and number last used to enter a shop on this phone, so the next visit starts filled in. */
-export async function lastWalkin(): Promise<{ name: string; phone: string } | null> {
-  try {
-    const raw = await AsyncStorage.getItem(WALKIN_KEY);
-    const v = raw ? (JSON.parse(raw) as { name?: string; phone?: string }) : null;
-    return v && typeof v.name === 'string' && typeof v.phone === 'string' ? { name: v.name, phone: v.phone } : null;
-  } catch {
-    return null;
-  }
-}
 
 /** A copy of who is logged in and their businesses, so the app can open without a connection. */
 interface Snapshot {
@@ -76,14 +64,8 @@ interface SessionState {
   signIn: (role: Role, email: string, password: string) => Promise<void>;
   /** Sign in (or sign up) with TriBridge. Returns false when the person closed the page. */
   signInWithProvider: (role: Role, provider: SocialProvider) => Promise<boolean>;
-  /** A customer in a shop: a name, a phone number and a password. Opens that shop's page afterwards. */
-  enterShop: (input: {
-    storeId: string;
-    name: string;
-    phone: string;
-    password: string;
-    newPassword?: string;
-  }) => Promise<{ isNew: boolean; name: string; code: string; mustChange?: boolean }>;
+  /** A customer in a shop: full name, phone number and email, no password. Opens that shop's page afterwards. */
+  enterShop: (input: { storeId: string; name: string; phone: string; email: string }) => Promise<void>;
   clearEntryStore: () => void;
   /** Confirms a new account with the code from its email, which also logs the person in. */
   confirmSignup: (role: Role, email: string, code: string) => Promise<void>;
@@ -186,6 +168,12 @@ export const useSession = create<SessionState>((set, get) => {
           if (res.error) throw res.error;
           let profile = res.data as Profile | null;
           if (!profile) {
+            // a visit that was already erased (they stayed away too long): end it on this phone as well
+            const meta = get().session?.user?.user_metadata as Record<string, unknown> | undefined;
+            if (meta?.axon_walkin === 'true') {
+              await get().signOut('local');
+              return;
+            }
             set({ profile: null, accountLoaded: true, fromCache: false });
             return;
           }
@@ -274,16 +262,14 @@ export const useSession = create<SessionState>((set, get) => {
       }
     },
 
-    enterShop: async ({ storeId, name, phone, password, newPassword }) => {
+    enterShop: async ({ storeId, name, phone, email }) => {
       set({ pendingRole: 'customer' });
       try {
-        const out = await enterShopApi({ name, phone, password, newPassword });
-        // a temporary password: nothing opens until the customer has chosen their own
-        if (out.mustChange) return out;
-        void AsyncStorage.setItem(WALKIN_KEY, JSON.stringify({ name: name.trim(), phone: phone.trim() })).catch(() => undefined);
+        await enterShopApi({ name, phone, email });
         set({ entryStoreId: storeId });
         await get().loadAccount({ force: true });
-        return out;
+        const uid = get().profile?.id;
+        if (uid) await useVisit.getState().open(uid, email);
       } finally {
         set({ pendingRole: null });
       }
@@ -305,6 +291,8 @@ export const useSession = create<SessionState>((set, get) => {
       try {
         // this phone stops being told about the account that is leaving (while the login still works)
         await disablePush();
+        // a visitor leaves nothing behind; if there is no connection the server erases them later
+        if (get().profile?.walkin) await leaveVisit().catch(() => undefined);
         await supabase.auth.signOut({ scope });
       } finally {
         get().reset();

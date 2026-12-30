@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { getStore, placeOrder } from '../../api/customer';
 import { PAY_METHODS } from '../../lib/content';
+import { claimAmount, claimCode, claimProblem, type Claim } from '../../lib/mpesa';
 import { deliveryFee, deliverySummary, deliversAtAll } from '../../lib/delivery';
 import { friendly } from '../../lib/errors';
 import { money, num } from '../../lib/format';
@@ -13,6 +14,9 @@ import { useBiz } from '../../state/biz';
 import { cartTotal, useCart } from '../../state/cart';
 import { useSession } from '../../state/session';
 import { useVisit } from '../../state/visit';
+import { nudgeOrder, sendPaymentRef } from '../../api/orders';
+import { toast } from '../../lib/toast';
+import { PaymentFields } from '../../ui/PaymentFields';
 import { colors, radius, tint } from '../../theme';
 import type { Fulfilment, PayMethod } from '../../types';
 import { Button } from '../../ui/Button';
@@ -38,7 +42,9 @@ export function CheckoutScreen({ navigation }: Props) {
 
   const [name, setName] = useState(profile?.full_name ?? '');
   const [phone, setPhone] = useState(profile?.phone ?? '');
-  const [method, setMethod] = useState<PayMethod>('mpesa');
+  const [picked, setMethod] = useState<PayMethod>('mpesa');
+  const [claim, setClaim] = useState<Claim>({ code: '', amount: '', name: profile?.full_name ?? '' });
+  const visitEmail = useVisit((s) => s.email);
   const [notes, setNotes] = useState('');
   const [fulfilment, setFulfilment] = useState<Fulfilment>('pickup');
   const [address, setAddress] = useState('');
@@ -63,10 +69,20 @@ export function CheckoutScreen({ navigation }: Props) {
   const delivering = canDeliver && fulfilment === 'delivery';
   const fee = delivering && shop ? deliveryFee(shop, total) : 0;
   const payable = Math.round((total + fee) * 100) / 100;
+  // when the shop wants deliveries paid decides which ways of paying are offered
+  const policy = delivering ? (shop?.delivery_pay ?? 'either') : 'either';
+  const methods = PAY_METHODS.filter((m) => (policy === 'before' ? m.key !== 'cash' : policy === 'on_delivery' ? m.key === 'cash' : true));
+  const method = methods.some((m) => m.key === picked) ? picked : methods[0].key;
+  // paying now is possible only once the total is known
+  const canSendNow = method !== 'cash' && !(delivering && shop?.delivery_mode === 'arrange');
+  const sending = canSendNow && claim.code.trim() !== '';
+  const paidClaim = { ...claim, amount: claim.amount || String(payable) };
+
   const errs = {
+    payment: sending ? claimProblem(paidClaim) : null,
     address: delivering && address.trim().length < 5 ? 'Enter where the order should be delivered.' : null,
     name: name.trim().length < 2 ? 'Enter your name.' : null,
-    phone: phone.replace(/\D/g, '').length < 7 ? 'Enter a phone number the store can reach.' : null,
+    phone: !walkin && phone.replace(/\D/g, '').length < 7 ? 'Enter a phone number the store can reach.' : null,
   };
   const bad = Object.values(errs).some(Boolean);
 
@@ -88,6 +104,16 @@ export function CheckoutScreen({ navigation }: Props) {
       });
       clear();
       bump();
+      let sent = false;
+      if (sending) {
+        try {
+          const out = await sendPaymentRef(order.id, claimCode(paidClaim), claimAmount(paidClaim), paidClaim.name.trim());
+          sent = out.status === 'ok';
+          if (!sent) toast.error('That transaction code was already used on another order. Enter the right one below.');
+        } catch (e) {
+          toast.error(`Your order is placed, but the payment details were not sent: ${friendly(e)}`);
+        }
+      }
       const done = {
         code: order.code,
         total: Number(order.total),
@@ -98,7 +124,10 @@ export function CheckoutScreen({ navigation }: Props) {
         deliveryFee: Number(order.delivery_fee) || 0,
         storeId: order.store_id,
         orderId: order.id,
+        paymentInfo: shop?.payment_info ?? '',
+        payRef: sent ? claimCode(paidClaim) : '',
       };
+      void nudgeOrder(order.id);
       // in the shop: remembered on the phone until the shop confirms the payment
       if (walkin && profile) await useVisit.getState().start(profile.id, done);
       navigation.replace('OrderDone', done);
@@ -148,15 +177,23 @@ export function CheckoutScreen({ navigation }: Props) {
 
       <SectionTitle title="Your details" style={{ marginTop: 4 }} />
       <Input label="Your name" icon="user" value={name} onChangeText={setName} autoCapitalize="words" error={touched ? errs.name : null} />
-      <Input
-        label="Phone number"
-        icon="phone"
-        value={phone}
-        onChangeText={setPhone}
-        keyboardType="phone-pad"
-        error={touched ? errs.phone : null}
-        hint="The store calls or messages this number about your order."
-      />
+      {walkin ? (
+        <Notice tone="info" icon="mail">
+          <Text v="body" color={colors.text}>
+            Your receipt is emailed{visitEmail ? ` to ${visitEmail}` : ''} once the shop confirms your payment.
+          </Text>
+        </Notice>
+      ) : (
+        <Input
+          label="Phone number"
+          icon="phone"
+          value={phone}
+          onChangeText={setPhone}
+          keyboardType="phone-pad"
+          error={touched ? errs.phone : null}
+          hint="The store calls or messages this number about your order."
+        />
+      )}
 
       {canDeliver && shop ? (
         <>
@@ -213,7 +250,7 @@ export function CheckoutScreen({ navigation }: Props) {
 
       <SectionTitle title="Payment method" />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {PAY_METHODS.map((m) => {
+        {methods.map((m) => {
           const on = m.key === method;
           return (
             <Pressable
@@ -235,7 +272,7 @@ export function CheckoutScreen({ navigation }: Props) {
             >
               <Icon name={on ? 'check-circle' : 'circle'} size={17} color={on ? colors.pink : colors.muted} />
               <Text v="bodyMed" color={on ? colors.text : colors.off}>
-                {m.label}
+                {m.key === 'cash' && delivering ? 'Pay on delivery' : m.label}
               </Text>
             </Pressable>
           );
@@ -252,6 +289,20 @@ export function CheckoutScreen({ navigation }: Props) {
           You pay the store directly. AXON never handles your money and adds no fees.
         </Text>
       </Notice>
+      {canSendNow ? (
+        <>
+          <SectionTitle title="Already paid?" />
+          <Text v="small" style={{ marginBottom: 8 }}>
+            Enter the details here, or place the order first and send them on the next screen.
+          </Text>
+          <PaymentFields value={paidClaim} onChange={setClaim} />
+          {touched && errs.payment ? (
+            <Text v="small" color={colors.red} style={{ marginBottom: 8 }}>
+              {errs.payment}
+            </Text>
+          ) : null}
+        </>
+      ) : null}
       {store.data?.phone ? (
         <Pressable onPress={() => void openLink(`tel:${store.data!.phone}`)} accessibilityRole="link" hitSlop={6} style={{ marginBottom: 10 }}>
           <Row gap={6}>

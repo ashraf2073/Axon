@@ -68,7 +68,6 @@ export function WelcomeScreen({ navigation }: Props) {
             ['About', 'About'],
             ['Contact', 'Contact'],
             ['Privacy', 'Privacy'],
-            ['Admin', 'AdminGate'],
           ] as const
         ).map(([label, route]) => (
           <Pressable key={label} onPress={() => navigation.navigate(route)} hitSlop={8} accessibilityRole="link">

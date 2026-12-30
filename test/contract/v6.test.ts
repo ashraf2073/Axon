@@ -6,12 +6,13 @@ jest.mock('../../src/lib/supabase', () => ({ supabase: require('./client').supab
 jest.mock('../../src/lib/images', () => ({ deleteImageByUrl: async () => undefined, uploadImage: async () => '' }));
 
 import * as customer from '../../src/api/customer';
-import * as account from '../../src/api/account';
 import * as owner from '../../src/api/owner';
 import * as reviews from '../../src/api/reviews';
 import { supabaseProxy } from './client';
-import type { AdminReview, Product, Store } from '../../src/types';
+import type { Product, Store } from '../../src/types';
+import type { AdminReview } from '../adminTypes';
 import { ADMIN_CODE, as, control, sql, startServer, stopServer } from './client';
+import * as adminApi from './adminApi';
 
 let farm: Store;
 let milk: Product;
@@ -135,7 +136,7 @@ describe('what a customer can and cannot read', () => {
 });
 
 describe('the admin hides a review', () => {
-  const admin = <T>(action: account.AdminAction, args: Record<string, unknown> = {}, code = ADMIN_CODE) => account.adminCall<T>(code, action, args);
+  const admin = <T>(action: adminApi.AdminAction, args: Record<string, unknown> = {}, code = ADMIN_CODE) => adminApi.adminCall<T>(code, action, args);
   const fails = async (p: Promise<unknown>, re: RegExp) => {
     const e = await p.then(() => null, (x: Error) => x);
     expect(e).not.toBeNull();
@@ -241,139 +242,5 @@ describe('the admin hides a review', () => {
     act(c1);
     expect(await reviews.storeReviews(farm.id)).toMatchObject({ rating_avg: 5, rating_count: 1 });
     expect(r1).toBeTruthy();
-  });
-});
-
-describe('a shop helps a customer who forgot their in-shop password', () => {
-  const fails = async (p: Promise<unknown>, re: RegExp) => {
-    const e = await p.then(() => null, (x: Error) => x);
-    expect(e).not.toBeNull();
-    expect(e!.message).toMatch(re);
-  };
-  const PHONE = '254700111222';
-  let w1: string;
-  let w2: string;
-  let o2: string;
-  let other: Store;
-  const check = async (pin: string) =>
-    (await sql<{ r: { status: string; must_change?: boolean; left?: number } }>('select public.axon_walkin_check($1, $2) as r', [PHONE, pin]))[0].r;
-
-  const walkin = async (email: string, name: string, phone: string) => {
-    const id = (await control<{ id: string }>('signup', { role: 'customer', email, name, walkin: true })).id;
-    await sql('select public.axon_walkin_register($1, $2, $3)', [phone, 'milk-1234', id]);
-    return id;
-  };
-  const buy = async (id: string, storeId: string, productId: string) => {
-    act(id);
-    return customer.placeOrder({ storeId, payMethod: 'cash', name: 'Peter', phone: '0700111222', notes: '', items: [{ productId, qty: 1 }] });
-  };
-
-  beforeAll(async () => {
-    w1 = await walkin(`w${PHONE}@walkin.test`, 'Peter Otieno', PHONE);
-    w2 = await walkin('w254700333444@walkin.test', 'Never Ordered', '254700333444');
-    o2 = await join('owner', 'other@shop.test', 'Other Owner', '0755000999');
-    act(o2);
-    other = await owner.createStore(o2, {
-      name: 'Far Dukas', kind: 'shop', description: 'Things', location: 'Mombasa', phone: '0755000999', currency: 'KES', payment_info: 'Till 2',
-    });
-    const rice = await owner.saveProduct(other.id, item({ name: 'Rice' }));
-    // one in-shop customer ordered at the farm, and the other only at the other shop
-    await buy(w1, farm.id, milk.id);
-    await buy(w2, other.id, rice.id);
-  });
-
-  test('a shop sees the in-shop customers who ordered from it, and nobody else', async () => {
-    act(o1);
-    const list = await owner.listWalkInCustomers(farm.id);
-    expect(list.map((c) => c.name)).toEqual(['Peter Otieno']);
-    expect(list[0]).toMatchObject({ id: w1, waiting: false, last_reset_at: null });
-    expect(list[0].customer_code).toMatch(/^C-[0-9A-Z]{6}$/);
-    act(o2);
-    expect((await owner.listWalkInCustomers(other.id)).map((c) => c.name)).toEqual(['Never Ordered']);
-    // not someone else's shop, not a customer
-    await fails(owner.listWalkInCustomers(farm.id), /not your business/);
-    act(c1);
-    await fails(owner.listWalkInCustomers(farm.id), /not your business/);
-    act(null);
-    await fails(owner.listWalkInCustomers(farm.id), /permission/);
-  });
-
-  test('the rules: only in-shop customers, only from a shop they ordered at, only that shop\'s owner', async () => {
-    act(o1);
-    await fails(owner.resetWalkInPassword(farm.id, c1), /joined online/);
-    await fails(owner.resetWalkInPassword(farm.id, w2), /has not ordered from your business/);
-    act(o2);
-    await fails(owner.resetWalkInPassword(farm.id, w1), /not your business/);
-    await fails(owner.resetWalkInPassword(other.id, w1), /has not ordered from your business/);
-    act(c1);
-    await fails(owner.resetWalkInPassword(farm.id, w1), /not your business/);
-    // a customer cannot reach the helpers either
-    act(w1);
-    expect((await supabaseProxy.rpc('axon_walkin_set_pin', { p_phone: PHONE, p_pin: 'hacked-1234' })).error).toBeTruthy();
-    expect((await check('milk-1234')).status).toBe('ok');
-  });
-
-  test('a temporary password works once, and the customer must choose their own', async () => {
-    act(o1);
-    const given = await owner.resetWalkInPassword(farm.id, w1);
-    expect(given.pin).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/);
-    expect(given).toMatchObject({ name: 'Peter Otieno' });
-    expect(Date.parse(given.expires_at) - Date.now()).toBeGreaterThan(23.9 * 3600000);
-    // the list says a temporary password is waiting
-    expect((await owner.listWalkInCustomers(farm.id))[0]).toMatchObject({ waiting: true });
-    // the old password is gone, the temporary one says it must be changed
-    expect((await check('milk-1234')).status).toBe('wrong');
-    expect(await check(given.pin)).toMatchObject({ status: 'ok', must_change: true });
-    // choosing the new one ends it: the temporary one no longer works
-    await sql('select public.axon_walkin_set_pin($1, $2)', [PHONE, 'my-own-pass1']);
-    expect((await check(given.pin)).status).toBe('wrong');
-    expect(await check('my-own-pass1')).toMatchObject({ status: 'ok', must_change: false });
-    expect((await owner.listWalkInCustomers(farm.id))[0]).toMatchObject({ waiting: false });
-    expect((await owner.listWalkInCustomers(farm.id))[0].last_reset_at).toBeTruthy();
-    // a short new password is refused
-    await expect(sql('select public.axon_walkin_set_pin($1, $2)', [PHONE, 'abc'])).rejects.toThrow(/at least 6/);
-  });
-
-  test('a temporary password stops working after 24 hours', async () => {
-    act(o1);
-    const given = await owner.resetWalkInPassword(farm.id, w1);
-    await sql("update axon_walkins set reset_at = now() - interval '25 hours' where phone = $1", [PHONE]);
-    expect((await check(given.pin)).status).toBe('expired');
-    // a wrong guess is still just wrong, and a new reset starts a new day's password
-    expect((await check('nothing')).status).toBe('wrong');
-    await sql("update axon_walkin_resets set created_at = now() - interval '2 days'");
-    const again = await owner.resetWalkInPassword(farm.id, w1);
-    expect((await check(again.pin)).status).toBe('ok');
-  });
-
-  test('three resets a day at most, each one written to a log', async () => {
-    act(o1);
-    await sql("update axon_walkin_resets set created_at = now() - interval '2 days'");
-    for (let i = 0; i < 3; i++) await owner.resetWalkInPassword(farm.id, w1);
-    await fails(owner.resetWalkInPassword(farm.id, w1), /already reset 3 times today/);
-    const log = await sql<{ owner_id: string; store_id: string; user_id: string }>(
-      "select owner_id, store_id, user_id from axon_walkin_resets where created_at > now() - interval '1 day'",
-    );
-    expect(log).toHaveLength(3);
-    expect(log.every((r) => r.owner_id === o1 && r.store_id === farm.id && r.user_id === w1)).toBe(true);
-  });
-
-  test('a shop whose own account is under an action cannot do it', async () => {
-    await sql("update axon_walkin_resets set created_at = now() - interval '2 days'");
-    act(null);
-    await account.adminCall(ADMIN_CODE, 'sanction', { user_id: o1, kind: 'restrict', reason: 'Testing the rule' });
-    act(o1);
-    await fails(owner.resetWalkInPassword(farm.id, w1), /cannot do this right now/);
-  });
-
-  test('the log and the in-shop table are closed to the app', async () => {
-    for (const who of [null, c1, w1, o1]) {
-      act(who);
-      const a = await supabaseProxy.from('axon_walkin_resets').select('*');
-      expect(a.error || (a.data ?? []).length === 0).toBeTruthy();
-      const b = await supabaseProxy.from('axon_walkins').select('*');
-      expect(b.error || (b.data ?? []).length === 0).toBeTruthy();
-    }
-    act(null);
   });
 });

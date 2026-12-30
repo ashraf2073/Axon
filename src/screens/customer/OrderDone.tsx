@@ -2,14 +2,15 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, View } from 'react-native';
-import { getOrderState } from '../../api/customer';
+import { getOrderState, type OrderState } from '../../api/customer';
+import { emailReceipt } from '../../api/orders';
 import { autoLogout, autoLogoutHeld, holdAutoLogout } from '../../lib/autoLogout';
 import { friendly } from '../../lib/errors';
 import { loadReceipt } from '../../lib/receipt';
-import { payLabel } from '../../lib/content';
+import { onArrival, payLabel, payText } from '../../lib/content';
 import { money } from '../../lib/format';
 import { enablePush } from '../../lib/push';
-import type { Order, Receipt } from '../../types';
+import type { Receipt } from '../../types';
 import type { RootParams } from '../../nav/types';
 import { useSession } from '../../state/session';
 import { useVisit } from '../../state/visit';
@@ -22,6 +23,7 @@ import { Card, Row } from '../../ui/Layout';
 import { ReceiptView } from '../../ui/ReceiptView';
 import { Screen } from '../../ui/Screen';
 import { Text } from '../../ui/Text';
+import { PayCode } from './OrderExtras';
 
 type Props = NativeStackScreenProps<RootParams, 'OrderDone'>;
 
@@ -29,7 +31,9 @@ type Props = NativeStackScreenProps<RootParams, 'OrderDone'>;
 export const receiptTiming = { ms: 4000 };
 
 export function OrderDoneScreen({ route, navigation }: Props) {
-  const { code, total, currency, storeName, payMethod, fulfilment, deliveryFee, storeId, orderId } = route.params;
+  const { code, total, currency, storeName, payMethod, fulfilment, deliveryFee, storeId, orderId, paymentInfo, payRef } = route.params;
+  const payer = useSession((s) => s.profile?.full_name ?? '');
+  const later = onArrival(payMethod, fulfilment);
   const signOut = useSession((s) => s.signOut);
   // someone who joined in the shop is on a shared phone: they are logged out after ordering
   const walkin = useSession((s) => !!s.profile?.walkin);
@@ -41,17 +45,18 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   const release = useRef<(() => void) | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [receiptProblem, setReceiptProblem] = useState<string | null>(null);
-  const [state, setState] = useState<Pick<Order, 'status' | 'payment_status'> | null>(null);
-  const [kept, setKept] = useState(false);
+  const [state, setState] = useState<OrderState | null>(null);
+  // whether the receipt email has been asked for, and whether it has left
+  const [mail, setMail] = useState<'no' | 'sent' | 'later'>('no');
   const [again, setAgain] = useState(0);
-  const picking = useRef<(() => void) | null>(null);
+  const email = useVisit((s) => s.email);
   const paid = state?.payment_status === 'approved';
   const cancelled = state?.status === 'cancelled';
   const wanted: Receipt['status'] = cancelled ? 'cancelled' : paid ? 'paid' : 'pending';
   const current = receipt?.status === wanted;
   // in the shop, whatever the way of paying: no countdown until the shop confirms the money and the
-  // paid receipt is on the phone. A cancelled order owes nothing.
-  const waiting = walkin && !!orderId && !cancelled && !(paid && kept);
+  // receipt has been asked for. A cancelled order owes nothing.
+  const waiting = walkin && !!orderId && !cancelled && !(paid && mail !== 'no');
 
   useEffect(() => {
     if (!orderId || paid || cancelled) return;
@@ -72,7 +77,7 @@ export function OrderDoneScreen({ route, navigation }: Props) {
     if (!orderId || current) return;
     let on = true;
     const load = () =>
-      void loadReceipt({ orderId })
+      void loadReceipt({ orderId }, !walkin)
         .then((r) => {
           if (!on) return;
           setReceipt(r);
@@ -90,14 +95,14 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   useEffect(() => {
     if (walkin && !waiting) useVisit.getState().settle();
   }, [walkin, waiting]);
-  useEffect(() => () => picking.current?.(), []);
-  const onSaved = useCallback((status: Receipt['status']) => {
-    if (status === 'paid') setKept(true);
-  }, []);
-  const onPicking = (busy: boolean) => {
-    picking.current?.();
-    picking.current = busy ? holdAutoLogout() : null;
-  };
+  useEffect(() => {
+    if (!orderId || !paid) return;
+    let on = true;
+    void emailReceipt(orderId).then((sent) => on && setMail(sent ? 'sent' : 'later'));
+    return () => {
+      on = false;
+    };
+  }, [orderId, paid]);
   const holdWhileRating = () => {
     if (!release.current) release.current = holdAutoLogout();
   };
@@ -139,6 +144,10 @@ export function OrderDoneScreen({ route, navigation }: Props) {
   }, [walkin]);
 
   const openChat = () => navigation.navigate('Chat', { storeId, orderCode: code, title: storeName });
+  const mailLine =
+    mail === 'later'
+      ? `Your receipt will be emailed${email ? ` to ${email}` : ''} shortly.`
+      : `Your receipt has been emailed${email ? ` to ${email}` : ''}.`;
 
   return (
     <Screen>
@@ -163,7 +172,9 @@ export function OrderDoneScreen({ route, navigation }: Props) {
             ? `${storeName} cancelled this order. Nothing is owed for it.`
             : paid
               ? `${storeName} confirmed your payment by ${payLabel(payMethod)}. Your receipt is below.`
-              : `${storeName} has your order. Your payment by ${payLabel(payMethod)} is now waiting for the store to approve it. The store will reply in the chat, where you can pay and tell them when you have.`}
+              : later
+                ? `${storeName} has your order. You pay when it arrives.`
+                : `${storeName} has your order. Your payment by ${payLabel(payMethod)} is now waiting for the store to approve it.`}
         </Text>
       </View>
 
@@ -181,7 +192,7 @@ export function OrderDoneScreen({ route, navigation }: Props) {
         <Row justify="space-between" style={{ marginBottom: 8 }}>
           <Text v="body">Payment</Text>
           <Text v="bodyMed">
-            {payLabel(payMethod)}, {cancelled ? 'cancelled' : paid ? 'confirmed' : 'awaiting approval'}
+            {payText(payMethod, fulfilment)}, {cancelled ? 'cancelled' : paid ? 'confirmed' : later ? 'not paid yet' : 'awaiting approval'}
           </Text>
         </Row>
         <Row justify="space-between" style={{ marginBottom: 8 }}>
@@ -220,7 +231,19 @@ export function OrderDoneScreen({ route, navigation }: Props) {
         </Text>
       ) : null}
 
-      {receipt ? <ReceiptView receipt={receipt} onBusy={onPicking} onSaved={onSaved} /> : null}
+      {orderId && !paid && !cancelled && payMethod !== 'cash' ? (
+        <PayCode orderId={orderId} total={total} payer={payer} payInfo={paymentInfo} sent={state ? state.pay_ref : payRef} note={state?.pay_note} />
+      ) : null}
+      {paid ? (
+        <Notice tone="good" icon="mail">
+          <Text v="body" color={colors.text}>
+            {mail === 'no' ? 'Sending your receipt to your email.' : mailLine} Check your spam folder too. You need the receipt to check
+            out.
+          </Text>
+        </Notice>
+      ) : null}
+
+      {receipt ? <ReceiptView receipt={receipt} /> : null}
       {receiptProblem && !current ? (
         <Notice tone="warn">
           <Text v="body" color={colors.text}>
@@ -230,8 +253,8 @@ export function OrderDoneScreen({ route, navigation }: Props) {
         </Notice>
       ) : null}
 
-      {storeId ? (
-        <Button title="Open the chat to pay" icon="message-circle" onPress={openChat} style={{ marginBottom: 12 }} />
+      {storeId && !walkin ? (
+        <Button title="Message the shop" icon="message-circle" variant="outline" onPress={openChat} style={{ marginBottom: 12 }} />
       ) : null}
 
       {walkin ? (
@@ -242,15 +265,15 @@ export function OrderDoneScreen({ route, navigation }: Props) {
                 ? 'Logging you out.'
                 : waiting
                   ? paid
-                    ? 'Payment confirmed. Saving your receipt. You stay logged in until it is saved.'
+                    ? 'Payment confirmed. Sending your receipt.'
                     : payMethod === 'cash'
-                      ? `Pay ${money(total, currency)} in cash at the counter. You stay logged in until ${storeName} confirms it, then your receipt is saved.`
-                      : `Pay ${money(total, currency)} by ${payLabel(payMethod)}. You stay logged in until ${storeName} confirms it, then your receipt is saved.`
-                  : `${cancelled ? 'This order was cancelled.' : 'Show your receipt at the exit.'} For your safety you will be logged out in ${left} seconds, so nobody else can use your account on this phone.`}
+                      ? `Pay ${money(total, currency)} in cash at the counter. Stay on this screen until ${storeName} confirms it. Your receipt is then emailed to ${email || 'you'}.`
+                      : `Pay ${money(total, currency)} by ${payLabel(payMethod)}. Stay on this screen until ${storeName} confirms it. Your receipt is then emailed to ${email || 'you'}.`
+                  : `${cancelled ? 'This order was cancelled.' : 'Show the receipt from your email at the exit.'} You will be logged out in ${left} seconds, and your details are erased from this phone.`}
             </Text>
           </Notice>
           <Text v="small" center color={colors.muted} style={{ marginBottom: 12 }}>
-            Next time, your name and number are filled in. You only type your password.
+            Before you leave: your receipt is in your email. Look in Spam or Junk if you cannot see it.
           </Text>
           <Button title="Log out now" icon="log-out" variant="outline" onPress={logOut} loading={leaving} />
         </>
@@ -258,14 +281,15 @@ export function OrderDoneScreen({ route, navigation }: Props) {
         <>
           <Notice tone="info" icon="bell">
             <Text v="body" color={colors.text}>
-              Your order is saved under Orders. The shop replies in the chat, and your phone tells you when it does.
+              Follow your order under Orders: every step the shop takes shows there. Your receipt is emailed once the payment is
+              confirmed, so check your spam folder too. You need it to check out.
             </Text>
           </Notice>
           <Button
             title="View my orders"
             icon="shopping-bag"
             variant="outline"
-            onPress={() => navigation.navigate('CustomerTabs', { screen: 'Orders' })}
+            onPress={() => navigation.popTo('CustomerTabs', { screen: 'Orders' })}
             style={{ marginTop: 12 }}
           />
         </>

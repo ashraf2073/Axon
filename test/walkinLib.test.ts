@@ -1,5 +1,6 @@
 import { deliveryFee, deliverySummary, deliversAtAll } from '../src/lib/delivery';
-import { checkEntry, normalizePhone, walkinEmail } from '../supabase/functions/axon-walkin/walkin';
+import { claimProblem, looksLikeMessage, parsePayment } from '../src/lib/mpesa';
+import { checkVisit, normalizePhone, visitAddress } from '../supabase/functions/axon-walkin/walkin';
 
 describe('phone numbers are the identity, so every way of writing one gives the same answer', () => {
   test.each([
@@ -24,28 +25,43 @@ describe('phone numbers are the identity, so every way of writing one gives the 
 });
 
 describe('the private sign-in address', () => {
-  test('is built from the admin mailbox, once per phone number, and never mixes numbers', () => {
-    expect(walkinEmail('Admin@Gmail.com', '254712345678')).toBe('admin+w254712345678@gmail.com');
-    expect(walkinEmail('admin+axon@gmail.com', '254700000001')).toBe('admin+w254700000001@gmail.com');
-    expect(walkinEmail('a@gmail.com', '254712345678')).not.toBe(walkinEmail('a@gmail.com', '254712345679'));
+  test('is built from the admin mailbox, a new one for every visit', () => {
+    expect(visitAddress('Admin@Gmail.com', 'ab-12-cd')).toBe('admin+vab12cd@gmail.com');
+    expect(visitAddress('admin+axon@gmail.com', 'xyz')).toBe('admin+vxyz@gmail.com');
   });
   test('refuses a sender address that is not an address', () => {
-    expect(() => walkinEmail('nope', '254712345678')).toThrow();
+    expect(() => visitAddress('nope', 'x')).toThrow();
   });
 });
 
 describe('what a customer typed in the shop', () => {
-  const ok = { phone: '0712 345 678', name: '  Peter   Otieno ', password: 'milk-1234' };
+  const ok = { name: '  Peter   Otieno ', phone: '0712 345 678', email: ' Peter@Example.com ' };
   test('is cleaned', () => {
-    expect(checkEntry(ok)).toEqual({ ok: true, entry: { phone: '254712345678', name: 'Peter Otieno', password: 'milk-1234' } });
+    expect(checkVisit(ok)).toEqual({ ok: true, visit: { name: 'Peter Otieno', phone: '+254712345678', email: 'peter@example.com' } });
   });
   test('is refused with a sentence the customer can act on', () => {
-    expect(checkEntry({ ...ok, phone: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining('phone number') });
-    expect(checkEntry({ ...ok, name: 'P' })).toMatchObject({ ok: false, error: 'Enter your name.' });
-    expect(checkEntry({ ...ok, name: 'a'.repeat(81) })).toMatchObject({ ok: false });
-    expect(checkEntry({ ...ok, password: '12345' })).toMatchObject({ ok: false, error: expect.stringContaining('6 characters') });
-    expect(checkEntry({ ...ok, password: 'x'.repeat(65) })).toMatchObject({ ok: false });
-    expect(checkEntry({})).toMatchObject({ ok: false });
+    expect(checkVisit({ ...ok, name: 'Peter' })).toMatchObject({ ok: false, error: 'Enter your first and last name.' });
+    expect(checkVisit({ ...ok, name: 'a '.repeat(50) })).toMatchObject({ ok: false });
+    expect(checkVisit({ ...ok, phone: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining('phone number') });
+    expect(checkVisit({ ...ok, email: 'peter@nowhere' })).toMatchObject({ ok: false, error: expect.stringContaining('email') });
+    expect(checkVisit({})).toMatchObject({ ok: false });
+  });
+});
+
+describe('a pasted payment message', () => {
+  const sms = 'SLK1ABC2DE Confirmed. Ksh1,500.00 paid to MAMA NJERI FARM. on 29/12/26 at 9:43 AM.New M-PESA balance is Ksh23,410.55.';
+  test('gives up its code and the amount paid, never the balance', () => {
+    expect(parsePayment(sms)).toEqual({ code: 'SLK1ABC2DE', amount: 1500 });
+    expect(looksLikeMessage(sms)).toBe(true);
+    expect(looksLikeMessage('SLK1ABC2DE')).toBe(false);
+    expect(parsePayment('CONFIRMATION pending, call us')).toEqual({ code: null, amount: null });
+  });
+  test('a claim needs a code, an amount and a name', () => {
+    const claim = { code: 'slk1 abc2de', amount: '1,500', name: 'Jane Wanjiru' };
+    expect(claimProblem(claim)).toBeNull();
+    expect(claimProblem({ ...claim, code: 'ABCDEFGHIJ' })).toContain('transaction code');
+    expect(claimProblem({ ...claim, amount: '0' })).toContain('amount');
+    expect(claimProblem({ ...claim, name: '' })).toContain('name');
   });
 });
 

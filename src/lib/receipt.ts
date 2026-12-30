@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getReceipt } from '../api/receipts';
 import type { Receipt } from '../types';
 import { barcodeSvg, qrSvg, receiptQr, spacedCode } from './codes';
-import { payLabel } from './content';
+import { payLabel, SLOGAN } from './content';
 import { escapeHtml as e } from './exportData';
 import { hasFolder, htmlToPdf, keepInApp, writeToFolder, type FileData } from './files';
 import { formatDateTime, money, num } from './format';
@@ -10,6 +10,9 @@ import { formatDateTime, money, num } from './format';
 export const STATUS_WORDS = { paid: 'PAID', pending: 'PAYMENT PENDING', cancelled: 'CANCELLED' } as const;
 
 export const RECEIPT_NOTE = 'Keep this receipt. Show it at the exit: a scan of the code checks that it is genuine and shows whether it is paid.';
+
+/** The AXON mark as drawn at the head of a printed receipt: dark on white paper. */
+const RECEIPT_LOGO = `<svg class="logo" width="52" height="52" viewBox="0 0 92 92"><g stroke-linecap="round" fill="none"><path d="M11 84L40 14M81 84L52 14" stroke="#14141f" stroke-width="7.5"/><path d="M26 55H38M54 55H66" stroke="#ff1f6e" stroke-width="7"/></g><circle cx="46" cy="55" r="4" fill="#ff1f6e"/></svg>`;
 
 /** The wording of a receipt, shared by the screen and the printed copy so the two never differ. */
 export function receiptLines(r: Receipt) {
@@ -31,6 +34,8 @@ export function receiptLines(r: Receipt) {
     total: money(r.total, r.currency),
     pay: [
       ...(r.pay_method ? [['PAYMENT', payLabel(r.pay_method).toUpperCase()]] : []),
+      ...(r.pay_ref ? [['CODE', r.pay_ref]] : []),
+      ...(r.pay_name ? [['PAID BY', r.pay_name]] : []),
       [r.status === 'paid' ? 'AMOUNT PAID' : r.status === 'pending' ? 'AMOUNT DUE' : 'AMOUNT', money(r.total, r.currency)],
     ] as [string, string][],
   };
@@ -44,10 +49,13 @@ export function receiptHtml(r: Receipt): string {
 @page { margin: 0; } body { font-family: 'Courier New', Courier, monospace; font-size: 11px; line-height: 1.5; color: #222; background: #fff; margin: 0 auto; max-width: 310px; padding: 16px 14px; }
 .c { text-align: center; } .row { display: flex; justify-content: space-between; gap: 10px; } .amt { white-space: nowrap; }
 .dash { border-top: 1px dashed #999; margin: 10px 0; } .solid { border-top: 1px solid #999; margin: 8px 0; }
+.brand { font-size: 20px; font-weight: bold; letter-spacing: 6px; margin-left: 6px; } .slogan { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; }
 h1 { font-size: 17px; margin: 0 0 4px; text-transform: uppercase; letter-spacing: 1px; }
 .status { font-size: 12px; font-weight: bold; letter-spacing: 2px; margin-top: 10px; }
 .total { font-size: 15px; font-weight: bold; } svg { display: block; margin: 6px auto; max-width: 100%; }
 </style></head><body>
+<div class="c">${RECEIPT_LOGO}<div class="brand">AXON</div><div class="slogan">${e(SLOGAN)}</div></div>
+<div class="dash"></div>
 <div class="c"><h1>${e(r.store_name)}</h1>${d.head.map(e).join('<br>')}<div class="status">${STATUS_WORDS[r.status]}</div></div>
 <div class="dash"></div>
 ${d.doc.map(([a, b]) => `<div>${e(a)}: ${e(b)}</div>`).join('')}
@@ -68,7 +76,7 @@ ${qrSvg(receiptQr(r.code), 110)}
 </body></html>`;
 }
 
-export const receiptSize = (r: Receipt) => ({ width: 250, height: 600 + r.items.length * 34 });
+export const receiptSize = (r: Receipt) => ({ width: 250, height: 700 + r.items.length * 34 });
 
 export async function receiptFile(r: Receipt): Promise<FileData> {
   return {
@@ -121,11 +129,12 @@ async function savedList(): Promise<Record<string, { folder: boolean }>> {
 const cacheKey = (id: string) => `axon.receipt.${id}`;
 
 /** The receipt from the server, or the copy kept on this phone when there is no connection. */
-export async function loadReceipt(of: { orderId?: string | null; saleId?: string | null }): Promise<Receipt> {
+export async function loadReceipt(of: { orderId?: string | null; saleId?: string | null }, keep = true): Promise<Receipt> {
   const key = cacheKey(of.orderId ?? of.saleId ?? '');
   try {
     const r = await getReceipt(of);
-    void AsyncStorage.setItem(key, JSON.stringify(r)).catch(() => undefined);
+    // a visitor's receipt is not left on a shared phone
+    if (keep) void AsyncStorage.setItem(key, JSON.stringify(r)).catch(() => undefined);
     return r;
   } catch (err) {
     const raw = await AsyncStorage.getItem(key).catch(() => null);

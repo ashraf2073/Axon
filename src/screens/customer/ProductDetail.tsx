@@ -17,6 +17,7 @@ import { Card, Row } from '../../ui/Layout';
 import { VerifiedTick } from '../../ui/Verified';
 import { ProductImage, QtyStepper, stockInfo } from '../../ui/Product';
 import { ShopAvatar } from '../../ui/ShopAvatar';
+import { RatingLine } from '../../ui/Stars';
 import { Header, Screen } from '../../ui/Screen';
 import { ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
@@ -64,7 +65,7 @@ export function ProductDetailScreen({ navigation, route }: Props) {
                   title="Buy now"
                   disabled={s.out}
                   onPress={() =>
-                    addToCart(cartStore, p, qty, () => navigation.navigate('CustomerTabs', { screen: 'Cart' }))
+                    addToCart(cartStore, p, qty, () => navigation.popTo('CustomerTabs', { screen: 'Cart' }))
                   }
                 />
               </View>
@@ -137,6 +138,7 @@ export function ProductDetailScreen({ navigation, route }: Props) {
                       </Text>
                       {store.verified ? <VerifiedTick size={16} /> : null}
                     </Row>
+                    {store.rating_count !== undefined ? <RatingLine avg={store.rating_avg} count={store.rating_count} /> : null}
                   </View>
                   <Icon name="chevron-right" size={18} color={colors.muted} />
                 </Row>

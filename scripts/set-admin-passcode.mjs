@@ -42,6 +42,8 @@ export function buildSql(hash) {
   return `update public.axon_admin set code_hash = '${hash}' where id returning id`;
 }
 
+export const FREE_PHONE_SQL = 'update public.axon_admin set device_hash = null, device_next = null where id';
+
 async function main() {
   const dry = process.argv.includes('--dry');
   const env = process.env;
@@ -73,7 +75,14 @@ async function main() {
   if (!Array.isArray(rows) || rows.length !== 1) {
     throw new Error('The admin table has no row to update. Run the AXON database parts (supabase/parts) first, then try again.');
   }
+  // a new passcode also frees the admin from the phone it was locked to
+  const free = await fetch(`${base}/v1/projects/${ref}/database/query`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: FREE_PHONE_SQL }),
+  });
   console.log('Done. The admin passcode is now the one in your ADMIN_PASSCODE secret.');
+  console.log(free.ok ? 'The next phone to unlock the admin app becomes the admin phone.' : 'The admin phone lock could not be cleared (run the latest database update first).');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -24,15 +24,12 @@ import { OwnerTabs } from '../screens/owner/OwnerTabs';
 import { ProductFormScreen } from '../screens/owner/ProductForm';
 import { StoreFormScreen } from '../screens/owner/StoreForm';
 import { AboutScreen } from '../screens/shared/About';
-import { AdminGateScreen } from '../screens/shared/AdminGate';
 import { ChatScreen } from '../screens/shared/Chat';
 import { ChatsScreen } from '../screens/shared/Chats';
 import { AccountNoticeGate } from '../screens/shared/AccountNotice';
-import { AdminPanelScreen } from '../screens/shared/AdminPanel';
 import { ChangePasswordScreen } from '../screens/shared/ChangePassword';
 import { ContactScreen } from '../screens/shared/Contact';
 import { PrivacyScreen } from '../screens/shared/Privacy';
-import { WalkInCustomersScreen } from '../screens/owner/WalkInCustomers';
 import { ReviewsScreen } from '../screens/shared/Reviews';
 import { SettingsScreen } from '../screens/shared/Settings';
 import { SuggestionsScreen } from '../screens/shared/Suggestions';
@@ -99,8 +96,6 @@ function infoScreens() {
       <Stack.Screen name="About" component={AboutScreen} />
       <Stack.Screen name="Contact" component={ContactScreen} />
       <Stack.Screen name="Privacy" component={PrivacyScreen} />
-      <Stack.Screen name="AdminGate" component={AdminGateScreen} />
-      <Stack.Screen name="AdminPanel" component={AdminPanelScreen} />
       <Stack.Screen name="VerifyReceipt" component={VerifyReceiptScreen} />
     </>
   );
@@ -116,7 +111,6 @@ function accountScreens() {
       <Stack.Screen name="Chats" component={ChatsScreen} />
       <Stack.Screen name="Chat" component={ChatScreen} />
       <Stack.Screen name="Reviews" component={ReviewsScreen} />
-      <Stack.Screen name="WalkInCustomers" component={WalkInCustomersScreen} />
       {infoScreens()}
     </>
   );

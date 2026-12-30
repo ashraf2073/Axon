@@ -13,8 +13,6 @@ export type RootParams = {
   WalkIn: { storeId: string; storeName: string };
   ConfirmEmail: { role: Role; email: string };
   Reset: undefined;
-  AdminGate: undefined;
-  AdminPanel: { code: string };
   // signed in but not finished
   StoreSetup: undefined;
   // store owner
@@ -44,11 +42,12 @@ export type RootParams = {
     deliveryFee?: number;
     storeId?: string;
     orderId?: string;
+    /** the shop's till or account details, shown to whoever still has to pay */
+    paymentInfo?: string; payRef?: string;
   };
   // both
   Chats: undefined;
   Reviews: { storeId: string; storeName: string };
-  WalkInCustomers: { storeId: string; storeName: string };
   Chat: { conversationId?: string; storeId?: string; customerId?: string; orderCode?: string; title?: string };
   Settings: undefined;
   ChangePassword: undefined;

@@ -28,12 +28,26 @@ async function toShopPick() {
   await screen.findByText('Which shop are you in?', {}, SLOW);
 }
 
-async function fillAndGo(name: string, phone: string, password: string) {
-  const nameBox = screen.getByLabelText('Your name');
-  if (name) await fireEvent.changeText(nameBox, name);
+async function fillAndGo(name = 'Peter Otieno', phone = '0712 345 678', email = 'peter@example.com') {
+  await fireEvent.changeText(screen.getByLabelText('Full name'), name);
   await fireEvent.changeText(screen.getByLabelText('Phone number'), phone);
-  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), password);
+  await fireEvent.changeText(screen.getByLabelText('Email address'), email);
   await fireEvent.press(screen.getByLabelText('Start shopping'));
+}
+
+async function enter() {
+  await toShopPick();
+  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
+  await screen.findByText('Your details', {}, SLOW);
+  await fillAndGo();
+  await screen.findByText('Fresh milk', {}, SLOW);
+}
+
+async function orderMilk() {
+  await fireEvent.press(await byLabel('Add Fresh milk to cart'));
+  await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
+  await fireEvent.press(await screen.findByText('Checkout', {}, SLOW));
+  await screen.findByText('No extra fees', {}, SLOW);
 }
 
 test('the customer door first asks: in the shop, or shopping online', async () => {
@@ -43,167 +57,98 @@ test('the customer door first asks: in the shop, or shopping online', async () =
   await fireEvent.press(await byLabel('Continue as customer'));
   await screen.findByText('Where are you shopping?', {}, SLOW);
   expect(screen.getByLabelText('I am in the shop')).toBeTruthy();
-  expect(screen.getByLabelText('Shop online')).toBeTruthy();
-
   await fireEvent.press(screen.getByLabelText('Shop online'));
   await byLabel('Log in');
-  expect(screen.getByLabelText('Sign in with TriBridge')).toBeTruthy();
 });
 
-test('in the shop: pick the shop first, then give only name, phone and a password', async () => {
-  const w = seedWorld();
-  await toShopPick();
-  // the shop picker shows the shop front door and can be searched by name or code
-  await screen.findByText('Mama Njeri Farm', {}, SLOW);
-  await fireEvent.changeText(screen.getByLabelText('Shop name or shop code'), 'nothing like this');
-  await screen.findByText('No shop found', {}, SLOW);
-  await fireEvent.changeText(screen.getByLabelText('Shop name or shop code'), w.store.code);
-  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-
-  await screen.findByText('Your details', {}, SLOW);
-  await fillAndGo('Peter Otieno', '0712 345 678', 'milk-1234');
-
-  // lands in the shop they chose
-  await screen.findByText('Fresh milk', {}, SLOW);
-  const me = backend.profiles.find((p) => p.full_name === 'Peter Otieno')!;
-  expect(me).toMatchObject({ role: 'customer', walkin: true, phone: '254712345678' });
-  expect(me.customer_code).toMatch(/^C-/);
-  expect(backend.walkins['254712345678']).toBeTruthy();
-});
-
-test('a short password or a missing name is explained before anything is sent', async () => {
+test('in the shop: full name, phone and email, no password, a fresh visit each time', async () => {
   seedWorld();
   await toShopPick();
   await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
   await screen.findByText('Your details', {}, SLOW);
-  await fillAndGo('', '0712345678', 'abc');
-  await screen.findByText('Use at least 6 characters.', {}, SLOW);
-  await screen.findByText('Enter your name.', {}, SLOW);
+  expect(screen.queryByLabelText('Password or PIN')).toBeNull();
+  await fillAndGo('Peter', '12', 'nope');
+  await screen.findByText('Enter your first and last name.', {}, SLOW);
+  expect(screen.getByText('Enter your phone number.')).toBeTruthy();
   expect(backend.session).toBeNull();
+
+  await fillAndGo();
+  await screen.findByText('Fresh milk', {}, SLOW);
+  const me = backend.profiles.find((p) => p.walkin)!;
+  expect(me).toMatchObject({ full_name: 'Peter Otieno', phone: '+254712345678' });
+
+  // leaving erases the visit, and the next one starts empty
+  await useSession.getState().signOut('local');
+  await screen.findByText('How will you use AXON?', {}, SLOW);
   expect(backend.profiles.some((p) => p.walkin)).toBe(false);
-});
-
-test('the same phone number always brings back the same account: no duplicates, wrong password refused, then locked', async () => {
-  seedWorld();
-  await toShopPick();
-  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await fillAndGo('Peter Otieno', '0712345678', 'milk-1234');
-  await screen.findByText('Fresh milk', {}, SLOW);
-  const first = backend.profiles.find((p) => p.walkin)!;
-
-  const accountsBefore = backend.accounts.length;
-  await useSession.getState().signOut('local');
-  await screen.findByText('How will you use AXON?', {}, SLOW);
-
+  expect(backend.visits).toEqual({});
   await fireEvent.press(await byLabel('Continue as customer'));
   await fireEvent.press(await byLabel('I am in the shop'));
   await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  // remembered on this phone
-  await screen.findByText('Welcome back', {}, SLOW);
-  expect(screen.getByLabelText('Your name').props.value).toBe('Peter Otieno');
-  expect(screen.getByLabelText('Phone number').props.value).toBe('0712345678');
-
-  // a wrong password is refused and counted
-  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), 'wrong-pass');
-  await fireEvent.press(screen.getByLabelText('Start shopping'));
-  await screen.findByText(/does not match this phone number. 4 tries left/, {}, SLOW);
-  expect(backend.session).toBeNull();
-
-  // the right one brings back the very same account
-  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), 'milk-1234');
-  await fireEvent.press(screen.getByLabelText('Start shopping'));
-  await screen.findByText('Fresh milk', {}, SLOW);
-  expect(backend.accounts).toHaveLength(accountsBefore);
-  expect(backend.profiles.filter((p) => p.walkin)).toHaveLength(1);
-  expect(backend.session?.user.id).toBe(first.id);
+  await screen.findByText('Your details', {}, SLOW);
+  expect(screen.getByLabelText('Full name').props.value).toBe('');
 });
 
-test('five wrong tries lock that number for a while, even for the right password', async () => {
-  seedWorld();
-  await toShopPick();
-  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await fillAndGo('Peter Otieno', '0712345678', 'milk-1234');
-  await screen.findByText('Fresh milk', {}, SLOW);
-  await useSession.getState().signOut('local');
-  await screen.findByText('How will you use AXON?', {}, SLOW);
-
-  await fireEvent.press(await byLabel('Continue as customer'));
-  await fireEvent.press(await byLabel('I am in the shop'));
-  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await screen.findByText('Welcome back', {}, SLOW);
-  for (let i = 0; i < 5; i += 1) {
-    await fireEvent.changeText(screen.getByLabelText('Password or PIN'), `bad-guess-${i}`);
-    await fireEvent.press(screen.getByLabelText('Start shopping'));
-    if (i < 4) await screen.findByText(/does not match this phone number/, {}, SLOW);
-  }
-  await screen.findByText(/Too many wrong tries/, {}, SLOW);
-  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), 'milk-1234');
-  await fireEvent.press(screen.getByLabelText('Start shopping'));
-  await waitFor(() => expect(screen.getAllByText(/Too many wrong tries/).length).toBeGreaterThan(0), SLOW);
-  expect(backend.session).toBeNull();
-});
-
-test('a walk-in customer orders, always collects, is logged out after paying, and is remembered next time', async () => {
+test('a walk-in pays by M-Pesa at checkout, the shop refuses once and then confirms, and the shop keeps its copy', async () => {
   autoLogout.seconds = 2;
   receiptTiming.ms = 100;
   const w = seedWorld();
-  // even a shop that delivers does not offer delivery to someone standing in it
   backend.stores.find((s) => s.id === w.store.id)!.delivery_mode = 'free';
-  await toShopPick();
-  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await fillAndGo('Peter Otieno', '0712345678', 'milk-1234');
-  await fireEvent.press(await byLabel('Add Fresh milk to cart'));
-  await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
-  await fireEvent.press(await screen.findByText('Checkout', {}, SLOW));
-  await screen.findByText('No extra fees', {}, SLOW);
+  await enter();
+  await orderMilk();
   expect(screen.queryByText('Pickup or delivery')).toBeNull();
+  // the phone number was already given at the door
+  expect(screen.queryByLabelText('Phone number')).toBeNull();
+  expect(screen.getByText(/Your receipt is emailed to peter@example.com/)).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Transaction code'), 'SLK1ABC2DE Confirmed. Ksh130.00 paid to MAMA NJERI FARM.New M-PESA balance is Ksh9,000.00.');
+  expect(screen.getByLabelText('Transaction code').props.value).toBe('SLK1ABC2DE');
   await fireEvent.press(screen.getByText('Place order'));
   await screen.findByText('Submitted', {}, SLOW);
 
   const order = backend.orders[0];
-  expect(order).toMatchObject({ in_shop: true, fulfilment: 'pickup', total: 130 });
-  expect(order.customer_code).toMatch(/^C-/);
+  expect(order).toMatchObject({ in_shop: true, total: 130, pay_ref: 'SLK1ABC2DE', pay_amount: 130, pay_name: 'Peter Otieno' });
+  await screen.findByText(/You sent code SLK1ABC2DE/, {}, SLOW);
 
-  // M-Pesa too: still logged in until the shop says it has the money
-  await pause(3000);
+  // the shop cannot find it: the customer is told and stays logged in
+  Object.assign(order, { pay_ref: '', pay_amount: null, pay_note: 'No such code here.' });
+  await screen.findByText(/could not confirm your payment: No such code here/, {}, SLOW);
+  await pause(2500);
   expect(backend.session).not.toBeNull();
+
   order.payment_status = 'approved';
-
-  // then logged out automatically, account and order kept
   await screen.findByText('How will you use AXON?', {}, SLOW);
-  expect(backend.session).toBeNull();
-  expect(backend.orders).toHaveLength(1);
-
-  // next visit the details are already filled in
-  await fireEvent.press(await byLabel('Continue as customer'));
-  await fireEvent.press(await byLabel('I am in the shop'));
-  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await screen.findByText('Welcome back', {}, SLOW);
-  expect(screen.getByLabelText('Your name').props.value).toBe('Peter Otieno');
+  expect(backend.receiptsSent).toContain(order.id);
+  expect(backend.profiles.some((p) => p.walkin)).toBe(false);
+  expect(backend.orders[0]).toMatchObject({ customer_name: 'Peter Otieno', customer_phone: '+254712345678', customer_id: null });
 }, 60000);
 
-test('the customer ID is shown on the customer page', async () => {
-  seedWorld();
-  await toShopPick();
-  await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await fillAndGo('Peter Otieno', '0712345678', 'milk-1234');
-  await screen.findByText('Fresh milk', {}, SLOW);
-  await fireEvent.press(await byLabel('Go back'));
-  await fireEvent.press(await screen.findByLabelText(/^Me, tab/, {}, SLOW));
-  const code = backend.profiles.find((p) => p.walkin)!.customer_code!;
-  await screen.findByText(`Customer ID ${code}`, {}, SLOW);
-  // a phone-number account has no email to show
-  expect(screen.queryByText(/@walkin\.test/)).toBeNull();
-});
-
-test('when the server helper is not switched on, the customer is told in plain words', async () => {
+test('a shop that is not set up for visits says so in plain words', async () => {
   seedWorld();
   backend.walkinDown = true;
   await toShopPick();
   await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await fillAndGo('Peter Otieno', '0712345678', 'milk-1234');
+  await fillAndGo();
   await screen.findByText(/Deploy functions/, {}, SLOW);
   expect(backend.session).toBeNull();
+});
+
+test('each shop decides when a delivery is paid', async () => {
+  await checkoutAsOnlineCustomer({ delivery_mode: 'free', delivery_pay: 'before' });
+  await fireEvent.press(await byLabel('Deliver to me'));
+  expect(screen.queryByText('Cash')).toBeNull();
+  expect(screen.queryByText('Pay on delivery')).toBeNull();
+});
+
+test('a shop that is paid on delivery asks for no code', async () => {
+  await checkoutAsOnlineCustomer({ delivery_mode: 'free', delivery_pay: 'on_delivery' });
+  await fireEvent.press(await byLabel('Deliver to me'));
+  await screen.findByText('Pay on delivery', {}, SLOW);
+  expect(screen.queryByLabelText('Transaction code')).toBeNull();
+  await type('Town, estate, street, house, and a landmark', 'Kiambu road, gate 4');
+  await fireEvent.press(screen.getByText('Place order'));
+  await screen.findByText('Submitted', {}, SLOW);
+  expect(backend.orders[0]).toMatchObject({ pay_method: 'cash', fulfilment: 'delivery', pay_first: false });
+  expect(screen.getByText(/You pay when it arrives/)).toBeTruthy();
 });
 
 // ------------------------------------------------------------ delivery

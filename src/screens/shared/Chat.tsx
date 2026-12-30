@@ -17,6 +17,7 @@ import type { ChatMessage } from '../../types';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chips';
 import { Input } from '../../ui/Input';
+import { Notice } from '../../ui/Fields';
 import { Icon } from '../../ui/Icon';
 import { Header, Screen } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
@@ -30,11 +31,11 @@ const CUSTOMER_QUICK = ['Where is my order?', 'Is it still available?'];
 
 /**
  * One chat between a customer and a business. Plain text, kept on AXON's own server: it is not
- * end-to-end encrypted, on purpose, so the AXON administrators can look into it if a report is filed
+ * end-to-end encrypted, on purpose, so the AXON team can look into it if a report is filed
  * and authorized. The screen says so at the top, every time.
  */
 export function ChatScreen({ navigation, route }: Props) {
-  const { storeId, customerId, orderCode, title: titleHint } = route.params;
+  const { storeId, customerId, title: titleHint } = route.params;
   const walkin = useSession((s) => !!s.profile?.walkin);
   const refreshBadge = useChatBadge((s) => s.refresh);
   const [convId, setConvId] = useState<string | null>(route.params.conversationId ?? null);
@@ -46,8 +47,6 @@ export function ChatScreen({ navigation, route }: Props) {
   const nextKey = useRef(0);
   const [older, setOlder] = useState<ChatMessage[]>([]);
   const [hasMoreOlder, setHasMoreOlder] = useState<boolean | null>(null);
-  const [paySheet, setPaySheet] = useState(false);
-  const [payCode, setPayCode] = useState('');
   const [reportSheet, setReportSheet] = useState(false);
   const [reason, setReason] = useState('');
   const [reporting, setReporting] = useState(false);
@@ -143,33 +142,23 @@ export function ChatScreen({ navigation, route }: Props) {
       .catch(() => undefined);
   }, [convId, newest, info?.role, refreshBadge]);
 
-  const lastOrder = useMemo(() => [...messages].reverse().find((m) => m.kind === 'order' && m.order_id) ?? null, [messages]);
-  const wantedOrder = useMemo(
-    () => (orderCode ? messages.find((m) => m.kind === 'order' && m.order_code === orderCode) ?? lastOrder : lastOrder),
-    [messages, orderCode, lastOrder],
-  );
-
   const toEnd = useCallback((animated = true) => setTimeout(() => scroller.current?.scrollToEnd({ animated }), 50), []);
   const count = messages.length;
   useEffect(() => {
     if (count) toEnd(false);
   }, [count, toEnd]);
 
-  const send = async (body: string, opts?: { kind?: 'text' | 'payment'; orderId?: string | null }) => {
+  const send = async (body: string) => {
     const clean = body.trim();
     if (!clean || !convId || sending) return false;
     armIdle();
     setSending(true);
     const key = ++nextKey.current;
-    // a payment note has its own sheet, which stays open if it does not go
-    const bubble = opts?.kind !== 'payment';
-    if (bubble) {
-      setOutgoing((o) => [...o, { key, body: clean, failed: false }]);
-      setText((t) => (t.trim() === clean ? '' : t));
-      toEnd();
-    }
+    setOutgoing((o) => [...o, { key, body: clean, failed: false }]);
+    setText((t) => (t.trim() === clean ? '' : t));
+    toEnd();
     try {
-      const out = await sendChat(convId, clean, opts);
+      const out = await sendChat(convId, clean);
       void pushMessage(out.id);
       await detail.reload();
       setOutgoing((o) => o.filter((x) => x.key !== key));
@@ -181,19 +170,6 @@ export function ChatScreen({ navigation, route }: Props) {
       return false;
     } finally {
       setSending(false);
-    }
-  };
-
-  const sendPaid = async () => {
-    const code = payCode.trim();
-    const label = wantedOrder?.order_code ? ` for order ${wantedOrder.order_code}` : '';
-    const ok = await send(`I have paid${label}.${code ? ` Payment code: ${code}.` : ''}`, {
-      kind: 'payment',
-      orderId: wantedOrder?.order_id ?? null,
-    });
-    if (ok) {
-      setPaySheet(false);
-      setPayCode('');
     }
   };
 
@@ -279,6 +255,14 @@ export function ChatScreen({ navigation, route }: Props) {
           </View>
         </View>
       ) : null}
+      {detail.data?.report ? (
+        <Notice tone="info" icon="shield">
+          <Text v="label">Your report was answered</Text>
+          <Text v="body" color={colors.text}>
+            {detail.data.report.reply}
+          </Text>
+        </Notice>
+      ) : null}
       {messages.map((m) => (
         <Bubble key={m.id} m={m} onLongPress={() => askDelete(m)} />
       ))}
@@ -312,7 +296,8 @@ export function ChatScreen({ navigation, route }: Props) {
         info ? (
           <View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
-              {isCustomer ? <Chip label="I have paid" selected onPress={() => setPaySheet(true)} /> : null}
+              {/* the code, amount and name go on the order itself, where the shop checks them */}
+              {isCustomer ? <Chip label="I have paid" selected onPress={() => navigation.popTo('CustomerTabs', { screen: 'Orders' })} /> : null}
               {quick.map((q) => (
                 <Chip key={q} label={q} onPress={() => void send(q)} />
               ))}
@@ -360,30 +345,12 @@ export function ChatScreen({ navigation, route }: Props) {
       <View style={styles.notice} accessibilityLabel="Privacy of this chat">
         <Icon name="eye" size={14} color={colors.blueLight} />
         <Text v="tiny" style={{ flex: 1 }}>
-          Only you, this {isCustomer ? 'business' : 'customer'} and the AXON administrators can see this chat. It is not end-to-end
-          encrypted: the administrators can read it, deleted messages included, only after a report is filed and authorized. Never share
+          Only you, this {isCustomer ? 'business' : 'customer'} and the AXON team can see this chat. It is not end-to-end
+          encrypted: the team can read it, deleted messages included, only after a report is filed and authorized. Never share
           your password.
         </Text>
       </View>
       {body}
-
-      <Sheet
-        visible={paySheet}
-        onClose={() => setPaySheet(false)}
-        title="I have paid"
-        footer={<Button title="Tell the business" icon="send" onPress={() => void sendPaid()} loading={sending} />}
-      >
-        <Text v="body" style={{ marginBottom: 10 }}>
-          {wantedOrder?.order_code ? `This tells the business you paid for order ${wantedOrder.order_code}.` : 'This tells the business you have paid.'}
-        </Text>
-        <Input
-          label="Payment code, if you have one (optional)"
-          value={payCode}
-          onChangeText={setPayCode}
-          autoCapitalize="characters"
-          placeholder="For example the M-Pesa code"
-        />
-      </Sheet>
 
       <Sheet
         visible={reportSheet}

@@ -338,7 +338,7 @@ export function buildModerationEmail(kind: ModerationKind, ctx: ModerationContex
   // the action itself
   const what =
     kind === 'restrict'
-      ? 'You cannot use AXON with this account for now. When you open the app you can only see this notice, download your data and ask for a review. A restricted business stays listed and takes no new orders.'
+      ? 'You cannot use AXON with this account for now. When you open the app you can only see this notice, download your data and ask for a review. If you run a business, it is hidden from customers until the restriction is lifted.'
       : kind === 'suspend'
         ? `Your account is closed${ends ? ` until ${ends}` : ' for a while'}, then it opens again by itself. If you run a business, it is hidden from customers until then.`
         : 'Your account is closed until the Axon group lifts the ban. If you run a business, it is hidden from customers.';
@@ -374,5 +374,28 @@ export function buildModerationEmail(kind: ModerationKind, ctx: ModerationContex
       ...next,
       ps,
     ]),
+  };
+}
+
+/** The answer to someone who reported a chat. */
+export function buildReportAnswer(ctx: { name: string; outcome: 'restrict' | 'suspend' | 'ban' | 'drop'; reply: string; logoUrl?: string; appName?: string }): Mail {
+  const appName = ctx.appName || 'AXON';
+  const plain = firstName(ctx.name);
+  const dropped = ctx.outcome === 'drop';
+  const headline = dropped ? 'We looked into your report.' : 'We looked into your report and acted on it.';
+  const reply = ctx.reply.trim();
+  return {
+    subject: 'Your AXON report has been answered',
+    html: layout({
+      preheader: headline,
+      kicker: 'Report',
+      headline,
+      accent: dropped ? C.blue : C.green,
+      paragraphs: [`Hello ${escapeHtml(plain)}, thank you for telling us. Here is the answer from the Axon group:`, escapeHtml(reply)],
+      ps: 'You can report a chat again if something else happens.',
+      logoUrl: ctx.logoUrl || DEFAULT_LOGO,
+      appName,
+    }),
+    text: toText([`Hello ${plain},`, headline, reply]),
   };
 }

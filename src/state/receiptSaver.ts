@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { listMyOrders } from '../api/customer';
 import { autoSaveReceipt, loadReceipt } from '../lib/receipt';
 import { useBiz } from './biz';
+import { useSession } from './session';
 
 /** How often a customer's recent orders are checked for a receipt to save, in milliseconds. */
 export const saverTiming = { ms: 30000 };
@@ -15,7 +16,7 @@ const RECENT = 3 * 86400000;
 export function useReceiptSaver(userId: string | undefined) {
   const version = useBiz((s) => s.version);
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || useSession.getState().profile?.walkin) return;
     let on = true;
     const run = async () => {
       try {

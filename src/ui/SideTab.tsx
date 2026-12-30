@@ -55,6 +55,7 @@ export function SideTab() {
   const version = useBiz((s) => s.version);
   const { data } = useData(() => getAnalytics(store!.id), [store?.id, version], !!store);
   const unread = useChatBadge((s) => s.unread);
+  const visitor = useSession((s) => !!s.profile?.walkin);
   const [open, setOpen] = useState(false);
   const anim = useRef(new Animated.Value(0)).current;
 
@@ -140,11 +141,13 @@ export function SideTab() {
                 badge={orders}
                 onPress={() => go({ name: 'Sales', params: { segment: 'orders' } })}
               />
-              <Row
-                item={{ label: 'Chats', icon: 'message-circle', to: { name: 'Chats' } }}
-                badge={unread}
-                onPress={() => go({ name: 'Chats' })}
-              />
+              {visitor ? null : (
+                <Row
+                  item={{ label: 'Chats', icon: 'message-circle', to: { name: 'Chats' } }}
+                  badge={unread}
+                  onPress={() => go({ name: 'Chats' })}
+                />
+              )}
               <Row item={{ label: 'Businesses', icon: 'briefcase', to: { name: 'Businesses' } }} onPress={() => go({ name: 'Businesses' })} />
               <Row item={{ label: 'More', icon: 'menu', to: { name: 'More' } }} onPress={() => go({ name: 'More' })} />
 

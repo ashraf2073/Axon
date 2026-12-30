@@ -2,11 +2,13 @@ import { useNavigation } from '@react-navigation/native';
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { cancelMyOrder, listMyOrders } from '../../api/customer';
+import { nudgeOrder } from '../../api/orders';
 import { ORDER_STATUS_LABEL, payLabel } from '../../lib/content';
 import { friendly } from '../../lib/errors';
 import { formatDateTime, money, num } from '../../lib/format';
 import { openLink } from '../../lib/links';
 import { toast } from '../../lib/toast';
+import { orderTrail } from '../../lib/trail';
 import { useData, useRefetchOnFocus } from '../../lib/useData';
 import type { CustomerNav } from '../../nav/types';
 import { useBiz } from '../../state/biz';
@@ -25,6 +27,8 @@ import { EmptyState, ErrorState, Loading } from '../../ui/States';
 import { Text } from '../../ui/Text';
 import { RateSheet } from '../../ui/RateSheet';
 import { StarRow } from '../../ui/Stars';
+import { Trail } from '../../ui/Trail';
+import { OrderExtras } from './OrderExtras';
 
 const STATUS_COLOR: Record<OrderStatus, string> = themed(() => ({
   placed: colors.amber,
@@ -32,12 +36,6 @@ const STATUS_COLOR: Record<OrderStatus, string> = themed(() => ({
   complete: colors.green,
   cancelled: colors.muted,
 }));
-
-const STEPS: { key: OrderStatus; label: string }[] = [
-  { key: 'placed', label: 'Placed' },
-  { key: 'processing', label: 'Accepted' },
-  { key: 'complete', label: 'Complete' },
-];
 
 export function OrdersScreen() {
   const nav = useNavigation<CustomerNav>();
@@ -66,6 +64,7 @@ export function OrdersScreen() {
           setBusy(o.id);
           try {
             await cancelMyOrder(o.id);
+            void nudgeOrder(o.id);
             bump();
             toast.success('Order cancelled.');
           } catch (e) {
@@ -99,7 +98,6 @@ export function OrdersScreen() {
       ) : (
         q.data!.map((o) => {
           const c = STATUS_COLOR[o.status];
-          const stepIndex = STEPS.findIndex((s) => s.key === o.status);
           return (
             <Card key={o.id} accent={c} style={{ marginBottom: 12 }}>
               <Row justify="space-between" style={{ marginBottom: 4 }}>
@@ -114,27 +112,8 @@ export function OrdersScreen() {
               </Row>
               <Text v="tiny">{formatDateTime(o.created_at, fmt)}</Text>
 
-              {o.status !== 'cancelled' ? (
-                <Row gap={6} style={{ marginTop: 12 }}>
-                  {STEPS.map((s, i) => {
-                    const reached = i <= stepIndex;
-                    return (
-                      <View key={s.key} style={{ flex: 1 }}>
-                        <View
-                          style={{
-                            height: 4,
-                            borderRadius: 2,
-                            backgroundColor: reached ? colors.green : colors.border2,
-                          }}
-                        />
-                        <Text v="tiny" color={reached ? colors.text : colors.muted} style={{ marginTop: 4 }}>
-                          {s.label}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </Row>
-              ) : null}
+              {!o.in_shop ? <Trail steps={orderTrail(o)} fmt={fmt} /> : null}
+              <OrderExtras o={o} fmt={fmt} onChanged={bump} />
 
               <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
                 {(o.items ?? []).map((it) => (
@@ -153,7 +132,7 @@ export function OrdersScreen() {
                 ))}
                 <Row justify="space-between" style={{ marginTop: 4 }}>
                   <Text v="small">
-                    Pay by {payLabel(o.pay_method)}
+                    {o.pay_method === 'cash' && o.fulfilment === 'delivery' ? 'Pay on delivery' : `Pay by ${payLabel(o.pay_method)}`}
                     {o.status === 'cancelled' ? '' : o.payment_status === 'approved' ? ', approved by the store' : ', awaiting store approval'}
                   </Text>
                   <Text v="numSm" color={colors.pinkLight}>
@@ -180,14 +159,21 @@ export function OrdersScreen() {
                 style={{ marginTop: 10 }}
               />
 
-              <Button
-                title="Chat with the store"
-                icon="message-circle"
-                variant="outline"
-                size="sm"
-                onPress={() => nav.navigate('Chat', { storeId: o.store_id, orderCode: o.code, title: o.store?.name })}
-                style={{ marginTop: 10 }}
-              />
+              {profile?.walkin ? null : (
+                <Button
+                  title="Chat with the store"
+                  icon="message-circle"
+                  variant="outline"
+                  size="sm"
+                  onPress={() => nav.navigate('Chat', { storeId: o.store_id, orderCode: o.code, title: o.store?.name })}
+                  style={{ marginTop: 10 }}
+                />
+              )}
+              {o.status !== 'cancelled' && o.payment_status === 'approved' ? (
+                <Text v="tiny" style={{ marginTop: 8 }}>
+                  Your receipt is emailed to you. Check your spam folder too. You need the receipt to check out.
+                </Text>
+              ) : null}
 
               {o.status !== 'cancelled' && (o.status === 'complete' || o.in_shop) ? (
                 mine[o.id]?.hidden ? (

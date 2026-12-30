@@ -81,10 +81,16 @@ export function SettingsScreen({ navigation }: Props) {
       waiting > 0
         ? ` ${waiting} saved ${waiting === 1 ? 'item is' : 'items are'} still waiting to be sent. They stay on this phone and go out after you log in again.`
         : '';
-    Alert.alert('Sign out?', `You will need your ${profile.walkin ? 'phone number' : 'email'} and password to log in again.${note}`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', onPress: () => void signOut() },
-    ]);
+    Alert.alert(
+      'Sign out?',
+      profile.walkin
+        ? 'Your name and email are erased. Your receipt stays in your email: check the spam folder too. You need it to check out.'
+        : `You will need your email and password to log in again. Receipts are in your email, so check the spam folder too.${note}`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign out', onPress: () => void signOut() },
+      ],
+    );
   };
 
   const deleteAccount = async () => {
@@ -204,17 +210,7 @@ export function SettingsScreen({ navigation }: Props) {
         right={<View />}
       />
 
-      <Pressable
-        onPress={() => navigation.navigate('AdminGate')}
-        hitSlop={10}
-        accessibilityRole="button"
-        style={{ alignSelf: 'center', marginTop: 22 }}
-      >
-        <Text v="small" color={colors.muted}>
-          Admin
-        </Text>
-      </Pressable>
-      <Text v="tiny" center style={{ marginTop: 6 }}>
+      <Text v="tiny" center style={{ marginTop: 22 }}>
         AXON {APP_VERSION}
       </Text>
 

@@ -243,34 +243,6 @@ test('a request nobody answered in 30 days counts as declined and the owner may 
   expect(screen.getByLabelText('Send to the Axon group')).toBeTruthy();
 });
 
-test('the admin approves a request, the tick appears on the business, and the owner is emailed', async () => {
-  const w = seedWorld();
-  const sent = new Date().toISOString();
-  backend.verifications.push({
-    id: 'ver-1', store_id: w.store.id, owner_id: w.owner.id, status: 'pending', doc_type: 'business_certificate', note: 'Second floor',
-    photo_paths: [`${w.owner.id}/${w.store.id}/p1.jpg`, `${w.owner.id}/${w.store.id}/p2.jpg`],
-    doc_paths: [`${w.owner.id}/${w.store.id}/d1.jpg`], submitted_at: sent, decided_at: null,
-    decision_note: '', emailed_submitted_at: sent, emailed_decided_at: null,
-  });
-  answerAlert('Approve');
-  await giveConsent();
-  await openApp();
-  await fireEvent.press(await screen.findByText('Admin', {}, SLOW));
-  await type('Passcode', 'test-passcode-1234');
-  await fireEvent.press(screen.getByLabelText('Unlock'));
-
-  await screen.findByText(/Verification requests \(1 waiting\)/, {}, SLOW);
-  expect(screen.getByText(/Owner note: Second floor/)).toBeTruthy();
-  await fireEvent.press(screen.getByText('Show photos and document'));
-  await screen.findByText('Business photos', {}, SLOW);
-  await fireEvent.press(screen.getByText('Approve'));
-
-  await waitFor(() => expect(w.store.verified).toBe(true), SLOW);
-  expect(backend.verifications[0].status).toBe('approved');
-  await waitFor(() => expect(backend.emails).toEqual([{ kind: 'decided', to: 'owner@axon.test', id: 'ver-1' }]), SLOW);
-  await screen.findByText(/Verification requests \(0 waiting\)/, {}, SLOW);
-});
-
 // ------------------------------------------- sign in with TriBridge
 
 async function toLogin(side: 'Log in as business' | 'Log in as customer') {

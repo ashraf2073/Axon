@@ -50,11 +50,13 @@ describe('setting the admin passcode from a secret', () => {
       expect(r.out).toContain('Done.');
       expect(r.out).not.toContain(secret);
       expect(r.out).not.toContain('sbp_test_token');
-      expect(seen).toHaveLength(1);
+      expect(seen).toHaveLength(2);
       expect(seen[0].url).toBe('/v1/projects/abcdefghijklmnop/database/query');
       expect(seen[0].auth).toBe('Bearer sbp_test_token');
       expect(seen[0].query).toMatch(/^update public\.axon_admin set code_hash = '\$2a\$10\$[./A-Za-z0-9]{53}' where id returning id$/);
       expect(seen[0].query).not.toContain('Passcode');
+      // the admin phone lock is cleared, so a new or reinstalled phone can take over
+      expect(seen[1].query).toBe('update public.axon_admin set device_hash = null, device_next = null where id');
     } finally {
       server.close();
     }

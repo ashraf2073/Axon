@@ -18,7 +18,7 @@ Stack: Expo SDK 58 (React Native 0.88, TypeScript) and Supabase (Postgres, Auth,
 1. Create a project at https://supabase.com. A fresh project is best, because the schema adds its own `axon_` tables.
 2. Nothing in `supabase/schema.sql` needs editing, and it holds no passcode. Set the admin passcode once: add the
    GitHub secret `ADMIN_PASSCODE` (8 to 64 characters), then run Actions, "Set admin passcode". Only a hash reaches the
-   database. Until you do, nobody can open the admin panel. Running the file again never changes the passcode.
+   database. Until you do, nobody can use the team's tools. Running the file again never changes the passcode.
    Pasting from a phone: the SQL Editor takes at most 20,000 characters per paste and `schema.sql` is longer. Use the
    small files in `supabase/parts` instead (`part-1-of-23.sql` to `part-23-of-23.sql`): paste and Run each one, in order,
    in a new query. Together they are exactly `schema.sql`. After changing `schema.sql`, run `node scripts/split-schema.mjs`.
@@ -157,15 +157,9 @@ use route A with `--profile production` (an app bundle) and let EAS manage the s
   An order only becomes revenue when it is completed. Cancelling puts the stock back.
 * Customers find stores by name, place or store code, add items to a cart, and check out. They see their order
   status update live.
-* Admin: on the first screen (the one with "I run a business" and "I am a customer"), tap Admin in the small row at the
-  bottom, next to About, Contact and Privacy. It is also at the very bottom of Settings. Enter the passcode to read
-  suggestions people send, mark them reviewing, planned or done, and export them.
 * **Paying.** AXON never handles money. At checkout the customer picks how they will pay (cash, M-Pesa, Airtel Money,
-  card or bank). The order screen then says Submitted, shows the order number and "awaiting approval", and after a
-  short countdown logs the customer out on that phone only (the account, the order and other devices are untouched),
-  so the next person cannot open it. Log in again any time to follow the order. The store gets an alert naming the
-  payment method, and the order card says "Payment awaiting your approval". When the store has the money it presses
-  Approve payment; the order moves to Processing, and Complete turns it into revenue.
+  card or bank) and may send the transaction code of a payment already made. The store gets an alert, and presses
+  Approve payment once the money is in its own records. See section 14.
 
 ## 6. Checks
 
@@ -189,15 +183,15 @@ Version 2 is part of the files in step 1 (`supabase/parts` for a new project, `s
 * **Shop profile picture.** Optional, set in the business form. Without one, the shop shows its initials in a
   coloured circle. Customers are never asked for a picture.
 * **Free verified tick.** An owner (or the dashboard prompt) sends 2 to 5 photos of the business and one proof. The
-  request goes to Admin, Verification requests. Approve or Decline there; the tick appears on the business by itself.
+  request goes to the team, who approve or decline it; the tick appears on the business by itself.
   No answer in 30 days counts as declined, and a new request is refused until 30 days after the last one. The files
   live in the private bucket `axon-verification` and are deleted after a decision. Owners can never set the tick
   themselves: the column cannot be written by the app.
 * **Emails for the tick** (received, approved, declined) are sent by the Edge Function `supabase/functions/axon-verify`
   through your Gmail (smtp.gmail.com, port 465; Supabase functions may not use 25 or 587). Add the repository secrets
   `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` (and optionally `SMTP_SENDER_NAME`), then run Actions, "Deploy verify
-  function". The same function shows the admin a request's photos. If it is not deployed, requests and decisions still
-  work, the admin sees "The verification helper is not switched on yet", and the app offers "Send the email again".
+  function". The same function shows the team a request's photos. If it is not deployed, requests and decisions still
+  work, the team sees "The verification helper is not switched on yet", and the app offers "Send the email again".
 * **Sign in with TriBridge** is a custom OpenID Connect provider named `tribridge` pointed at your TriBridge ID
   project. It needs the redirect address `axon://auth-callback` added under Authentication, URL Configuration,
   Redirect URLs. The button shows the real TriBridge logo from `assets/tribridge-logo.png`. There is no Google sign-in.
@@ -205,17 +199,13 @@ Version 2 is part of the files in step 1 (`supabase/parts` for a new project, `s
 ## 8. Version 3 and 4: in the shop, delivery, chat, notifications
 
 * **In the shop or online.** A customer first says where they are. In the shop they pick the shop, then give only a
-  name, a phone number and a password or PIN. The phone number is the identity (254 form, so 0712 345 678 and
-  +254712345678 are the same person), each customer gets an ID like `C-1A2B3C`, and a wrong password locks that account
-  for a while. A person in a shop always collects (no delivery) and is logged out a few seconds after ordering, on that
-  phone only. Online customers stay logged in. A customer who forgot their walk-in password asks the shop for a temporary one (see section 10).
-  This needs the `axon-walkin` function (see "Deploy functions").
+  full name, phone number and email address for that visit (no password). They collect there and cannot chat. See
+  section 14 for what is kept. This needs the `axon-walkin` function (see "Deploy functions").
 * **Delivery per shop.** Each shop chooses none, free or paid delivery, a fee, a free-over amount and a note.
-* **Chat.** Every order opens a chat between the customer and the business, with the order and how to pay at the top
-  and an "I have paid" button that sends the payment code. Chats are not end-to-end encrypted. An administrator can read
-  a chat only after a report is filed and authorized in Admin, Chat reports; every read is logged and closing the report
-  ends the access. An open chat checks for news every 4 seconds while AXON is on screen, and at once when a phone alert for
-  that chat arrives (see section 10).
+* **Chat.** An online customer or a business starts a chat by writing one; an order never creates one. Chats are not
+  end-to-end encrypted. The team can read a chat only after a report is filed and authorized; every read is logged and
+  closing the report ends the access. An open chat checks for news every 4 seconds while AXON is on screen, and at once
+  when a phone alert for that chat arrives (see section 10).
 * **Notifications.** New messages and orders send a high-priority phone alert through Firebase. One time: create a
   Firebase project, add an Android app with the package `com.tribridge.axon`, put the `google-services.json` file in the
   repository secret `GOOGLE_SERVICES_JSON`, put a service-account key (JSON) in the secret `FIREBASE_SERVICE_ACCOUNT`,
@@ -226,12 +216,12 @@ Version 2 is part of the files in step 1 (`supabase/parts` for a new project, `s
 
 ## 9. Version 5: bans, suspensions, restrictions, reviews and star ratings
 
-Run the files in `supabase/upgrade` (or all of `supabase/parts` on a new project). Then, in the app, open Admin and
-unlock it; "Accounts" has the review requests, a search, and the actions in force.
+Run the files in `supabase/upgrade` (or all of `supabase/parts` on a new project). Account search, actions and review
+requests are handled by the team from its own tools, which are not part of this app.
 
 * **Three actions, always with a reason the person reads.**
   * Restrict: locked out until you lift it (or for the days chosen): the person sees only the reason, their data download
-    and the review request. A restricted business stays listed and takes no new orders.
+    and the review request. A restricted business is hidden from customers.
   * Suspend: closed for the days you choose (1 to 365), then it opens by itself. A suspended business is hidden from
     customers.
   * Ban: closed until you lift it. A banned business is hidden from customers.
@@ -241,15 +231,15 @@ unlock it; "Accounts" has the review requests, a search, and the actions in forc
   ignored), in that time is created already banned, so the person can still sign in and ask for a review. A restriction
   does not do this. The check happens when an account is created. Shop-counter accounts match on the phone number only.
 * **Review requests.** A banned, suspended or restricted person sees the reason and a form to ask for a review. One
-  request can be open per action; after a refusal they can ask again after 7 days, up to 5 times. In Admin, Accounts,
-  press Grant (lifts the action at once) or Deny, with an optional note the person reads. Admin can also lift any action.
+  request can be open per action; after a refusal they can ask again after 7 days, up to 5 times. The team grants
+  (lifts the action at once) or denies it, with an optional note the person reads, and can lift any action.
 * **Star ratings.** After an order is complete the customer is asked "How was <shop>?" (1 to 5 stars and optional words;
   Not now skips it for that order). A person in a shop is asked right after ordering. They can rate or change a rating
   later from Orders. Each customer counts once per business with their newest rating. Everyone sees the stars on shop
   lists and the shop page, and the reviews screen shows the score, how the stars are spread and the newest reviews with
-  first names only. Owners see the same under More, Customer reviews. Admins can hide a review (section 10).
+  first names only. Owners see the same under More, Customer reviews. The team can hide a review (section 10).
 
-## 10. Version 6: hidden stock, emails about actions, hidden reviews, shop-made temporary passwords, faster chat
+## 10. Version 6: hidden stock, emails about actions, hidden reviews, faster chat
 
 Redeploy the functions (Actions, "Deploy functions": `axon-verify` and `axon-walkin` changed) and run the files in
 `supabase/upgrade` (or all of `supabase/parts` on a new project). Then install the new APK over the old one.
@@ -259,28 +249,20 @@ Redeploy the functions (Actions, "Deploy functions": `axon-verify` and `axon-wal
   price or the low-stock alert. The `axon_products` table can be read by its owner only. The quantity stepper no longer
   stops at the stock level; the server refuses an order that is too big ("does not have enough in stock") without
   giving the number.
-* **Emails about actions.** After an admin restricts, suspends, bans, lifts, or answers a review request, the person is
+* **Emails about actions.** After the team restricts, suspends, bans, lifts, or answers a review request, the person is
   emailed from the same Gmail sender as the tick emails (`axon-verify`, action `moderation`). Each email is sent once.
-  Not emailed: shop-counter accounts (no email address), automatic bans of look-alike accounts, and notes starting
-  "Replaced by". If the email fails, the action still stands and Admin says the email did not go.
-* **Hiding reviews.** Admin, Reviews: search by shop, words or reviewer, then "Hide this review" with a reason (kept for
-  the team) or "Show this review again". A hidden review no longer counts in the stars or the list, the writer is told
+  Not emailed: temporary in-shop visits, automatic bans of look-alike accounts, and notes starting
+  "Replaced by". If the email fails, the action still stands and the team is told the email did not go.
+* **Hiding reviews.** The team can hide a review, with a reason it keeps, and show it again. A hidden review no longer counts in the stars or the list, the writer is told
   in Orders and cannot edit it.
-* **Temporary password for shop-counter customers.** More, In-shop customers lists customers who ordered in that business
-  in the last 90 days; "Forgot their password" shows a one-time 8-character password valid for 24 hours. The customer
-  types it on the shop screen and must choose their own password before anything opens. Limits: only for in-shop
-  accounts (never online accounts), only for a business in good standing, 3 resets a day per customer, every reset
-  is logged. Be aware that a dishonest shop owner could use this to take over the in-shop account of a customer who
-  ordered there recently; the rules above make it small, not impossible.
 * **Faster chat.** When a phone alert for a chat arrives while AXON is open, the open chat and the chat list refresh at
-  once. Checks every 4 seconds (chat) and 8 seconds (list) remain as a fallback, for example for shop-counter customers
-  who get no alerts, and they pause while AXON is in the background. Chats are not live over the database connection on
+  once. Checks every 4 seconds (chat) and 8 seconds (list) remain as a fallback, and they pause while AXON is in the background. Chats are not live over the database connection on
   purpose: that would let the app read the chat tables directly, which weakens the rule that only an authorized report
-  lets an administrator read a chat. Payments by M-Pesa STK push are still not built.
+  lets the team read a chat. Payments by M-Pesa STK push are still not built.
 
 ## 11. Version 7: receipts, gate check, scanning, message status, data download
 
-1. Supabase, SQL Editor: run the three files in `supabase/upgrade-v7`, in order (on a new project run all of
+1. Supabase, SQL Editor: run every file in `supabase/upgrade-v7`, in order (on a new project run all of
    `supabase/parts` instead).
 2. Actions, "Deploy functions" (`axon-verify` changed).
 3. Actions, "Build Android APK", and install it over the old one.
@@ -295,12 +277,12 @@ Redeploy the functions (Actions, "Deploy functions": `axon-verify` and `axon-wal
 * **Messages** show Sending, Sent, Delivered, Seen or Unsent.
 * **Your data.** Anyone, including a banned or suspended account, can download it as PDF or JSON. The file of a banned
   or suspended business leaves out its customers' phone numbers, addresses and order notes.
-* **Email errors.** The admin now sees why an email did not go. "Deploy functions" also sends a test email to your own
+* **Email errors.** The team now sees why an email did not go. "Deploy functions" also sends a test email to your own
   Gmail address and fails with the reason if Gmail refuses.
 
 ## 12. Locked restricted accounts, in-shop log out, account emails
 
-1. Supabase, SQL Editor: run the three files in `supabase/upgrade-v7`, in order, again (safe to repeat).
+1. Supabase, SQL Editor: run every file in `supabase/upgrade-v7`, in order, again (safe to repeat).
 2. Upload `.github/workflows/account-emails.yml` by hand if it is not there.
 3. Actions, "Deploy functions", then "Send account emails" once, then "Build Android APK".
 
@@ -313,16 +295,67 @@ Redeploy the functions (Actions, "Deploy functions": `axon-verify` and `axon-wal
   (once the address is confirmed) and any email that failed. GitHub may pause scheduled workflows in a repository
   with no activity for 60 days; "Run workflow" turns it back on.
 
+## 13. Restricted shops hidden, stars under shop names, team tools moved out
+
+1. Supabase, SQL Editor: run every file in `supabase/upgrade-v7`, in order (safe to repeat).
+2. Upload `.github/workflows/set-admin-passcode.yml` by hand.
+3. Actions, "Deploy functions", then "Build Android APK".
+
+* A restricted, suspended or banned business is hidden from customers.
+* The average rating shows as stars directly under each shop name, "No ratings yet" for a new shop.
+* This app has no admin area. The team works from a separate, private app on the same database. The team passcode works
+  on one phone only; running "Set admin passcode" frees it for a new phone.
+
+## 14. Version 7.1: following orders, checking payments, returns, the web shop
+
+1. Supabase, SQL Editor: run every file in `supabase/upgrade-v7`, in order (safe to repeat).
+2. Actions, "Deploy functions", then "Build Android APK".
+3. For the web shop, the Render steps below.
+
+* **Following an order.** Online customers see the steps: added to cart, order placed, payment confirmed, preparing,
+  ready for pickup or out for delivery, delivered. The shop moves the order along. A delivery is closed with a 6-digit
+  code that only the buyer sees, so "delivered" cannot be claimed without meeting them.
+* **Checking a payment.** The buyer sends the transaction code, amount and name (or pastes the message). The shop
+  approves, or says "Payment not found" with a reason and the buyer can send it again. One code cannot be used twice.
+* **When a delivery is paid.** Each shop chooses: before it leaves, on delivery, or the customer chooses.
+* **Returns.** Each shop sets how many days (0 means no returns) and its conditions. The number of days is fixed at the
+  time of purchase. The shop approves or refuses, and records the refund. AXON does not move money.
+* **Reports.** The team restricts, suspends, bans, or drops the charge, and replies to the person who reported.
+* **In-shop visits.** Name, phone and email are erased when the shopper logs out (or after 12 hours). The receipt is
+  emailed. The shop keeps its copy of a paid receipt, or one with a payment code, with the name and phone number.
+
+### The web shop (shop in a shop without installing the app)
+
+It is the `web-shop` folder: a small page that uses the same database rules as the app, so it can do nothing an
+in-shop customer in the app cannot. Publish it once on Render (free). Do not use GitHub Pages: GitHub does not allow
+it for online shops.
+
+1. Render dashboard, New, Static Site, pick the Axon repository.
+2. Root Directory `web-shop`, Build Command `node build.mjs`, Publish Directory `dist`.
+3. Environment variables: `SUPABASE_URL` and `SUPABASE_ANON_KEY`, the same values as the GitHub secrets. The build
+   refuses a secret (service role) key.
+4. Deploy. Open the address Render gives you, tap "Shop owner: print your QR poster", type the shop code and print.
+
+Render publishes it again by itself after each update of the repository.
+
 ## Known limits
 
-* Payments are not processed. Checkout records the customer's chosen method (M-Pesa, cash and so on) and shows the
-  store's payment instructions. Adding M-Pesa (Daraja) would need a server function and your own Safaricom account.
+* Payments are not processed or checked automatically. The buyer types the transaction code, amount and name, and the
+  shop compares them with its own statement before approving. A made-up message cannot be told apart by AXON, so never
+  approve from the screen alone. Automatic checking is possible later through Safaricom's Daraja API; each shop would
+  have to register its own Till or Paybill there.
+* AXON receipts are not KRA eTIMS tax invoices. A business that must issue eTIMS invoices still has to issue them.
+* Supabase's free plan pauses a project after a week without use and keeps no automatic backups. Move to a paid plan
+  before shops depend on it.
+* A free Gmail account sends about 500 emails a day. Every in-shop receipt is one of them.
+* The web shop's barcode button shows only in browsers that can read barcodes (mostly Chrome on Android). Elsewhere
+  shoppers search or scroll.
 * The tests run against a local copy of the database rules, not a live Supabase project, and the APK build could
   not be run in the environment where this was written. Do one full pass on your own project after building:
   sign up as an owner, add an item, sign up as a customer, order it, complete it.
 * The Privacy Policy text in the app is a plain-language draft. Please have it reviewed before you publish.
-* The admin passcode lives only in the `ADMIN_PASSCODE` secret and, as a hash, in the database. If you change it inside the
-  app, running "Set admin passcode" again puts the secret's one back.
+* The admin passcode lives only in the `ADMIN_PASSCODE` secret and, as a hash, in the database. If the team changes it
+  from its own app, running "Set admin passcode" again puts the secret's one back.
 * Every email (confirm sign-up, password reset, password-change check) depends on Supabase and Gmail
   sending it. They were tested against a pretend email service, not a live Supabase project, and the apply workflow
   was tested against a local stand-in for the Supabase API. After setup, sign up with a real address and send yourself

@@ -31,7 +31,7 @@ const scan = async (data: string) => {
 };
 const pdfs = () => [...phone.files.keys()].filter((k) => k.includes('AXON-receipt-'));
 
-test('a cash customer in the shop stays logged in until the shop confirms, then the receipt is saved', async () => {
+test('a cash customer in the shop stays logged in until the shop confirms, then the receipt is emailed', async () => {
   autoLogout.seconds = 2;
   receiptTiming.ms = 100;
   const listen = jest.spyOn(BackHandler, 'addEventListener');
@@ -41,9 +41,9 @@ test('a cash customer in the shop stays logged in until the shop confirms, then 
   await fireEvent.press(await byLabel('Continue as customer'));
   await fireEvent.press(await byLabel('I am in the shop'));
   await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await fireEvent.changeText(await byLabel('Your name'), 'Peter Otieno');
+  await fireEvent.changeText(await byLabel('Full name'), 'Peter Otieno');
   await fireEvent.changeText(screen.getByLabelText('Phone number'), '0712345678');
-  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), 'milk-1234');
+  await fireEvent.changeText(screen.getByLabelText('Email address'), 'peter@example.com');
   await fireEvent.press(screen.getByLabelText('Start shopping'));
   await fireEvent.press(await byLabel('Add Fresh milk to cart'));
   await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
@@ -59,13 +59,14 @@ test('a cash customer in the shop stays logged in until the shop confirms, then 
   await pause(3000); // longer than the countdown
   expect(backend.session).not.toBeNull();
   expect(screen.getByText(/in cash at the counter/)).toBeTruthy();
-  expect(pdfs().some((k) => k.endsWith('PENDING.pdf'))).toBe(true);
 
   backend.orders[0].payment_status = 'approved';
   await screen.findByText('PAID', {}, SLOW);
-  await waitFor(() => expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true), SLOW);
   await screen.findByText('How will you use AXON?', {}, SLOW);
   expect(backend.session).toBeNull();
+  expect(backend.receiptsSent).toContain(backend.orders[0].id);
+  // nothing of theirs is left as a file on a shared phone
+  expect(pdfs()).toHaveLength(0);
 }, 60000);
 
 /** Joins a shop as a person standing in it, and orders one milk with M-Pesa. */
@@ -78,9 +79,9 @@ async function orderInTheShop() {
   await fireEvent.press(await byLabel('Continue as customer'));
   await fireEvent.press(await byLabel('I am in the shop'));
   await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
-  await fireEvent.changeText(await byLabel('Your name'), 'Peter Otieno');
+  await fireEvent.changeText(await byLabel('Full name'), 'Peter Otieno');
   await fireEvent.changeText(screen.getByLabelText('Phone number'), '0712345678');
-  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), 'milk-1234');
+  await fireEvent.changeText(screen.getByLabelText('Email address'), 'peter@example.com');
   await fireEvent.press(screen.getByLabelText('Start shopping'));
   await fireEvent.press(await byLabel('Add Fresh milk to cart'));
   await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
@@ -101,26 +102,25 @@ test('closing the app while the payment is waiting brings the shopper back to th
   useVisit.setState(useVisit.getInitialState(), true);
   await openApp();
 
-  await screen.findByText(/You stay logged in until Mama Njeri Farm confirms it/, {}, SLOW);
+  await screen.findByText(/Stay on this screen until Mama Njeri Farm confirms it/, {}, SLOW);
   await pause(2600);
   expect(backend.session).not.toBeNull();
   backend.orders[0].payment_status = 'approved';
   await screen.findByText('How will you use AXON?', {}, SLOW);
   expect(backend.session).toBeNull();
-  expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true);
+  expect(backend.receiptsSent).toContain(backend.orders[0].id);
 }, 60000);
 
-test('if the receipt cannot be made the shopper is told why and stays logged in until it is saved', async () => {
+test('if the receipt cannot be shown the shopper is told why, and it is still emailed once paid', async () => {
   receipts.down = true;
   await orderInTheShop();
   await screen.findByText(/The receipt could not be made yet/, {}, SLOW);
-  backend.orders[0].payment_status = 'approved';
   await pause(2800);
   expect(backend.session).not.toBeNull();
 
-  receipts.down = false;
+  backend.orders[0].payment_status = 'approved';
   await screen.findByText('How will you use AXON?', {}, SLOW);
-  expect(pdfs().some((k) => k.endsWith('PAID.pdf'))).toBe(true);
+  expect(backend.receiptsSent).toContain(backend.orders[0].id);
 }, 60000);
 
 test('a cancelled order owes nothing, so the shopper is logged out', async () => {

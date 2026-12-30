@@ -1,4 +1,4 @@
-// Pure helpers for the in-shop sign-in. No network here, so they are tested directly.
+// Pure helpers for shopping inside a shop. No network here, so they are tested directly.
 
 /**
  * A phone number as digits with the country code, or null when it cannot be a phone number.
@@ -18,45 +18,30 @@ export function normalizePhone(raw: unknown): string | null {
   return /^[0-9]{9,15}$/.test(d) ? d : null;
 }
 
-/** The private sign-in address made from the phone number. It never receives mail. */
-export function walkinEmail(mailbox: string, phone: string): string {
+/** The private sign-in address of one visit. It never receives mail. */
+export function visitAddress(mailbox: string, random: string): string {
   const at = mailbox.lastIndexOf('@');
   if (at < 1) throw new Error('The sender address is not valid');
   const local = mailbox.slice(0, at).split('+')[0];
-  return `${local}+w${phone}${mailbox.slice(at)}`.toLowerCase();
+  return `${local}+v${random.replace(/[^a-z0-9]/gi, '')}${mailbox.slice(at)}`.toLowerCase();
 }
 
-export interface Entry {
-  phone: string;
+export interface Visit {
   name: string;
-  password: string;
+  phone: string;
+  email: string;
 }
 
-/**
- * After a shop gave a temporary password, the customer chooses their own. Returns the new password,
- * null when none was sent yet (the app then asks for one), or the sentence to show them.
- */
-export function checkNewPassword(
-  body: Record<string, unknown>,
-  current: string,
-): { ok: true; value: string | null } | { ok: false; error: string } {
-  if (body.new_password === undefined || body.new_password === null || body.new_password === '') return { ok: true, value: null };
-  const next = typeof body.new_password === 'string' ? body.new_password : '';
-  if (next.length < 6) return { ok: false, error: 'Your new password needs at least 6 characters.' };
-  if (next.length > 64) return { ok: false, error: 'That password is too long.' };
-  if (next === current) return { ok: false, error: 'Choose a new password that is different from the temporary one.' };
-  return { ok: true, value: next };
-}
-
-/** Checks what the person typed. Returns the cleaned entry, or the sentence to show them. */
-export function checkEntry(body: Record<string, unknown>): { ok: true; entry: Entry } | { ok: false; error: string } {
-  const phone = normalizePhone(body.phone);
-  if (!phone) return { ok: false, error: 'Enter your phone number, for example 0712 345 678.' };
+/** Checks what the shopper typed. Returns the cleaned entry, or the sentence to show them. */
+export function checkVisit(body: Record<string, unknown>): { ok: true; visit: Visit } | { ok: false; error: string } {
   const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
-  if (name.length < 2) return { ok: false, error: 'Enter your name.' };
+  if (name.split(' ').filter(Boolean).length < 2) return { ok: false, error: 'Enter your first and last name.' };
   if (name.length > 80) return { ok: false, error: 'That name is too long.' };
-  const password = typeof body.password === 'string' ? body.password : '';
-  if (password.length < 6) return { ok: false, error: 'Your password needs at least 6 characters.' };
-  if (password.length > 64) return { ok: false, error: 'That password is too long.' };
-  return { ok: true, entry: { phone, name, password } };
+  const digits = normalizePhone(body.phone);
+  if (!digits) return { ok: false, error: 'Enter your phone number.' };
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (email.length > 200 || !/^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(email)) {
+    return { ok: false, error: 'Enter your email address. Your receipt is sent there.' };
+  }
+  return { ok: true, visit: { name, phone: `+${digits}`, email } };
 }

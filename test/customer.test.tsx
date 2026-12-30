@@ -48,6 +48,29 @@ test('a customer finds the store, fills a cart and places an order', async () =>
   expect(backend.products.find((p) => p.id === w.milk.id)!.stock).toBe(39);
 });
 
+// Both buttons used to open a second copy of the main screens, which closed the app.
+test('"View cart" and "Buy now" go to the cart without closing the app', async () => {
+  const w = seedWorld();
+  await giveConsent();
+  loginAs(w.customer.id);
+  await openApp();
+
+  await fireEvent.press(await screen.findByText('Mama Njeri Farm', {}, SLOW));
+  await fireEvent.press(await screen.findByText('Fresh milk', {}, SLOW));
+  await fireEvent.press(await screen.findByText('Buy now', {}, SLOW));
+  await screen.findByText('Your cart', {}, SLOW);
+  expect(screen.getByText('Checkout')).toBeTruthy();
+  // one set of main screens only, with nothing left underneath
+  expect(screen.queryByText('Buy now')).toBeNull();
+
+  // back to the shop and into the cart again, the other way
+  await fireEvent.press(screen.getByText('Shop'));
+  await fireEvent.press(await screen.findByText('Mama Njeri Farm', {}, SLOW));
+  await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
+  await screen.findByText('Your cart', {}, SLOW);
+  expect(screen.getByText('Checkout')).toBeTruthy();
+});
+
 async function placeOrderThroughTheScreens(seconds: number) {
   autoLogout.seconds = seconds;
   receiptTiming.ms = 100;
@@ -76,10 +99,10 @@ test('after submitting, the customer is logged out on this phone only, and the a
   const w = await placeOrderThroughTheScreens(2);
   expect(backend.session).not.toBeNull();
   // no countdown while the shop has not confirmed the money
-  expect(screen.getByText(/You stay logged in until Mama Njeri Farm confirms it/)).toBeTruthy();
-  expect(screen.queryByText(/you will be logged out in/)).toBeNull();
+  expect(screen.getByText(/Stay on this screen until Mama Njeri Farm confirms it/)).toBeTruthy();
+  expect(screen.queryByText(/You will be logged out in/)).toBeNull();
   backend.orders[0].payment_status = 'approved';
-  await screen.findByText(/you will be logged out in/, {}, SLOW);
+  await screen.findByText(/You will be logged out in/, {}, SLOW);
 
   // the countdown ends and the phone goes back to the start screen
   await screen.findByText('How will you use AXON?', {}, SLOW);

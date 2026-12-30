@@ -217,11 +217,11 @@ export function ShopScreen() {
                     </Text>
                     {s.verified ? <VerifiedTick size={16} /> : null}
                   </Row>
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} />
                   <Text v="small" numberOfLines={1}>
                     {storeKindLabel(s.kind)}
                     {s.location ? ` / ${s.location}` : ''}
                   </Text>
-                  <RatingLine avg={s.rating_avg} count={s.rating_count} />
                   {s.matches.length ? (
                     <Text v="tiny" color={colors.green} numberOfLines={1}>
                       Sells {s.matches.join(', ')}
@@ -259,11 +259,11 @@ export function ShopScreen() {
                     </Text>
                     {s.verified ? <VerifiedTick size={16} /> : null}
                   </Row>
+                  <RatingLine avg={s.rating_avg} count={s.rating_count} />
                   <Text v="small" numberOfLines={1}>
                     {storeKindLabel(s.kind)}
                     {s.location ? ` / ${s.location}` : ''}
                   </Text>
-                  <RatingLine avg={s.rating_avg} count={s.rating_count} />
                   <Text v="tiny">
                     {s.products?.[0]?.count ?? 0} items / code {s.code}
                   </Text>

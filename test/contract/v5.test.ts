@@ -11,8 +11,10 @@ import * as customer from '../../src/api/customer';
 import * as moderation from '../../src/api/moderation';
 import * as owner from '../../src/api/owner';
 import * as reviews from '../../src/api/reviews';
-import type { AdminAccount, AdminAppeal, AdminSanction, Product, Store } from '../../src/types';
+import type { Product, Store } from '../../src/types';
+import type { AdminAccount, AdminAppeal, AdminSanction } from '../adminTypes';
 import { ADMIN_CODE, as, control, signup, sql, startServer, stopServer } from './client';
+import * as adminApi from './adminApi';
 
 let farm: Store;
 let milk: Product;
@@ -25,7 +27,7 @@ const act = (id: string | null, ip = '10.0.0.1') => {
   as.ip = ip;
 };
 const fails = async (p: Promise<unknown>, re: RegExp) => expect(p).rejects.toThrow(re);
-const admin = <T>(action: account.AdminAction, args: Record<string, unknown> = {}, code = ADMIN_CODE) => account.adminCall<T>(code, action, args);
+const admin = <T>(action: adminApi.AdminAction, args: Record<string, unknown> = {}, code = ADMIN_CODE) => adminApi.adminCall<T>(code, action, args);
 const join = async (role: 'owner' | 'customer', email: string, name: string, phone: string) =>
   (await control<{ id: string }>('signup', { role, email, name, phone })).id;
 
@@ -102,8 +104,9 @@ describe('restrict: look around, but change nothing', () => {
   test('a restricted customer can read but cannot order, chat, rate or cancel', async () => {
     act(c2);
     const first = await order();
+    const conv = await chat.openChat(farm.id);
+    await chat.sendChat(conv, 'Is my order ready?');
     expect((await chat.listChats()).length).toBe(1);
-    const conv = (await chat.listChats())[0].id;
 
     await admin('sanction', { user_id: c2, kind: 'restrict', days: 7, reason: 'Rude messages to a business' });
     expect((await moderation.myStanding()).standing).toBe('restricted');
@@ -132,7 +135,8 @@ describe('restrict: look around, but change nothing', () => {
   test('a restricted owner cannot add products, record sales or answer chats, and the business takes no new orders', async () => {
     act(c1);
     await order();
-    const conv = (await chat.listChats())[0].id;
+    const conv = await chat.openChat(farm.id);
+    await chat.sendChat(conv, 'Is my order ready?');
     await admin('sanction', { user_id: o1, kind: 'restrict', reason: 'Selling something that is not allowed' });
     act(o1);
     expect((await moderation.myStanding()).standing).toBe('restricted');
@@ -145,13 +149,16 @@ describe('restrict: look around, but change nothing', () => {
       owner.recordSale({ storeId: farm.id, productId: milk.id, qty: 1, price: 130, customer: '', note: '', soldAt: null, clientId: '00000000-0000-4000-8000-0000000000c1' }),
       /account is restricted/,
     );
-    // the business is still listed, but cannot take new orders while its owner is under any action
+    // customers no longer see the business, and it cannot take new orders while its owner is under any action
     act(c1);
-    expect((await customer.searchStores('')).map((s) => s.id)).toContain(farm.id);
+    expect((await customer.searchStores('')).map((s) => s.id)).not.toContain(farm.id);
+    expect(await customer.pickShops('green')).toHaveLength(0);
+    expect((await customer.listStoreProducts(farm.id)).length).toBe(0);
     await fails(order(), /cannot take orders right now/);
     // lifting it puts everything back
     const live = (await admin<AdminSanction[]>('list_sanctions')).find((s) => s.user_id === o1 && s.live)!;
     await admin('lift_sanction', { id: live.id, note: 'Checked, all fine' });
+    expect((await customer.searchStores('')).map((s) => s.id)).toContain(farm.id);
     expect(await order()).toBeTruthy();
     act(o1);
     expect((await moderation.myStanding()).standing).toBe('good');
@@ -421,6 +428,9 @@ describe('star ratings', () => {
     expect(await reviews.submitReview(again.id, 1, 'Worse this time')).toMatchObject({ rating_avg: 2.75, rating_count: 4 });
     // the stores list carries the score
     expect((await customer.searchStores('')).find((s) => s.id === storeId)).toMatchObject({ rating_avg: 2.75, rating_count: 4 });
+    // so does the item page, under the name of the business
+    const itemId = (await customer.listStoreProducts(storeId))[0].id;
+    expect((await customer.getProduct(itemId)).store).toMatchObject({ rating_avg: 2.75, rating_count: 4 });
   });
 
   test('nobody can write to the reviews table, and a restricted customer cannot rate', async () => {

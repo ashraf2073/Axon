@@ -9,8 +9,10 @@ import * as account from '../../src/api/account';
 import * as chat from '../../src/api/chat';
 import * as customer from '../../src/api/customer';
 import * as owner from '../../src/api/owner';
-import type { AdminChatRead, AdminChatReport, ChatAuditRow, Product, Store } from '../../src/types';
+import type { ChatAuditRow, Product, Store } from '../../src/types';
+import type { AdminChatRead, AdminChatReport } from '../adminTypes';
 import { ADMIN_CODE, as, signup, sql, startServer, stopServer, supabaseProxy } from './client';
+import * as adminApi from './adminApi';
 
 let o1: string;
 let o2: string;
@@ -45,42 +47,44 @@ beforeAll(async () => {
 }, 90000);
 afterAll(stopServer);
 
-describe('an order opens the chat, with the ways to pay at the top', () => {
-  test('the business finds a new chat with the order and its till number, and has one unread message', async () => {
+describe('an order writes nothing in a chat; a chat starts when a person writes', () => {
+  test('placing an order makes no chat and nothing for the business to read', async () => {
     act(c1);
     const order = await customer.placeOrder({
       storeId: farm.id, items: [{ productId: milk.id, qty: 2 }], payMethod: 'mpesa', name: 'Chris', phone: '0711000111', notes: '',
     });
     orderId = order.id;
+    expect(await chat.listChats()).toEqual([]);
+    act(o1);
+    expect(await chat.listChats(farm.id)).toEqual([]);
+    expect(await chat.chatUnread()).toBe(0);
+    expect(await sql('select 1 from axon_messages')).toHaveLength(0);
+  });
 
+  test('opening the chat is not enough; it shows once the customer has written', async () => {
+    act(c1);
+    conv = await chat.openChat(farm.id);
+    act(o1);
+    expect(await chat.listChats(farm.id)).toEqual([]);
+    act(c1);
+    await chat.sendChat(conv, 'Please deliver it to the gate.');
     act(o1);
     const list = await chat.listChats(farm.id);
     expect(list).toHaveLength(1);
-    conv = list[0].id;
-    expect(list[0]).toMatchObject({ store_name: 'Green Farm Shop', customer_id: c1, customer_name: 'Chris Customer', unread: 1, last_sender: 'system' });
+    expect(list[0]).toMatchObject({ id: conv, store_name: 'Green Farm Shop', customer_id: c1, customer_name: 'Chris Customer', unread: 1, last_sender: 'customer' });
     expect(list[0].customer_code).toMatch(/^C-/);
     expect(await chat.chatUnread()).toBe(1);
 
     const first = await chat.loadChat(conv);
     expect(first.conversation).toMatchObject({ role: 'owner', store_payment_info: 'M-Pesa Till 123456' });
-    expect(first.messages).toHaveLength(1);
-    expect(first.messages[0]).toMatchObject({ sender_role: 'system', kind: 'order', order_code: order.code, mine: false });
-    expect(first.messages[0].body).toContain('How to pay: M-Pesa Till 123456');
-    expect(first.messages[0].body).toContain('KES 260.00');
-  });
+    expect(first.messages.map((m) => m.body)).toEqual(['Please deliver it to the gate.']);
 
-  test('the customer sees the same chat, already read, and a second order lands in the same chat', async () => {
+    // a second order adds nothing
     act(c1);
-    const mine = await chat.listChats();
-    expect(mine).toHaveLength(1);
-    expect(mine[0]).toMatchObject({ id: conv, unread: 0 });
-    expect((await chat.loadChat(conv)).conversation.role).toBe('customer');
-
     await customer.placeOrder({
       storeId: farm.id, items: [{ productId: milk.id, qty: 1 }], payMethod: 'cash', name: 'Chris', phone: '0711000111', notes: '',
     });
-    expect(await chat.listChats()).toHaveLength(1);
-    expect((await chat.loadChat(conv)).messages).toHaveLength(2);
+    expect((await chat.loadChat(conv)).messages).toHaveLength(1);
   });
 
   test('opening a chat is the same chat every time; only customers can start one', async () => {
@@ -159,7 +163,7 @@ describe('sending, reading and deleting', () => {
 
   test('unread counts follow who wrote last, and reading clears them', async () => {
     act(o1);
-    expect((await chat.listChats(farm.id)).find((c) => c.id === conv)!.unread).toBe(3);
+    expect((await chat.listChats(farm.id)).find((c) => c.id === conv)!.unread).toBe(2);
     await chat.markChatRead(conv);
     expect((await chat.listChats(farm.id)).find((c) => c.id === conv)!.unread).toBe(0);
     ownerMsg = (await chat.sendChat(conv, 'Received. Your milk is on its way.')).id;
@@ -174,12 +178,17 @@ describe('sending, reading and deleting', () => {
   });
 
   test('deleting hides a message from both people, only its writer can do it, and system messages stay', async () => {
+    // a note from AXON itself, older than the rest
+    const [note] = await sql<{ id: string }>(
+      "insert into axon_messages (conversation_id, sender_role, kind, body, created_at) values ($1, 'system', 'system', 'A note from AXON.', now() - interval '1 day') returning id",
+      [conv],
+    );
     act(o1);
     await fails(chat.deleteChatMessage(paidId), /only delete your own/);
+    await fails(chat.deleteChatMessage(note.id), /only delete your own/);
     act(c1);
     await fails(chat.deleteChatMessage(ownerMsg), /only delete your own/);
-    const first = (await chat.loadChat(conv)).messages[0];
-    await fails(chat.deleteChatMessage(first.id), /only delete your own/);
+    await fails(chat.deleteChatMessage(note.id), /only delete your own/);
     await chat.deleteChatMessage(paidId);
     await chat.deleteChatMessage(paidId); // twice is harmless
 
@@ -223,7 +232,7 @@ describe('sending, reading and deleting', () => {
 
 describe('reports, and what the administrators can read', () => {
   let report: AdminChatReport;
-  const admin = <T>(action: account.AdminAction, args: Record<string, unknown> = {}, code = ADMIN_CODE) => account.adminCall<T>(code, action, args);
+  const admin = <T>(action: adminApi.AdminAction, args: Record<string, unknown> = {}, code = ADMIN_CODE) => adminApi.adminCall<T>(code, action, args);
 
   test('either person can report, with a reason, once at a time', async () => {
     act(c1);
@@ -351,7 +360,7 @@ describe('phones that get told about new messages', () => {
     const old = await chat.sendChat(conv, 'an old one');
     await sql("update axon_messages set created_at = now() - interval '10 minutes' where id = $1", [old.id]);
     expect(await targets(old.id, c1)).toBeNull();
-    const [sys] = await sql<{ id: string }>("select id from axon_messages where kind = 'order' limit 1");
+    const [sys] = await sql<{ id: string }>("select id from axon_messages where kind = 'system' limit 1");
     expect(await targets(sys.id, c1)).toBeNull();
 
     await sql('select public.axon_push_forget($1)', [[TOKEN(20)]]);

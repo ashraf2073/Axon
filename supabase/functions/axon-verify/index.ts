@@ -5,7 +5,9 @@
 //   action "files"      the admin (passcode) asks for short-lived links to a waiting request's photos
 //   action "moderation" the admin (passcode) asks for the email about an action against an account:
 //                       event "imposed" or "lifted" with the action's id, or "denied" with the review request's id
-//   action "due"        no input: sends account emails that are owed (see dueMail below)
+//   action "receipt"    the buyer or the shop (signed in) asks for the receipt of a paid order to be emailed
+//   action "due"        no input: sends the account, report and receipt emails that are owed, and erases
+//                       in-shop visitors who left without logging out
 //
 // Deploy it with the "Deploy functions" workflow (GitHub > Actions). It needs these GitHub secrets:
 //   GMAIL_ADDRESS       the Gmail address that sends the emails
@@ -19,7 +21,9 @@
 // the owner's login or the admin passcode itself, below. An email that fails to send never undoes a request
 // or a decision; the app shows a "send it again" button.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmail, buildModerationEmail, type MailKind, type ModerationKind } from './emails.ts';
+import qrcode from 'npm:qrcode-generator@2.0.4';
+import { buildEmail, buildModerationEmail, buildReportAnswer, type MailKind, type ModerationKind } from './emails.ts';
+import { buildReceiptMail, type MailReceipt } from './receiptMail.ts';
 import { dueEmails, DUE_WINDOW_MS, type DueRow } from './due.ts';
 import { type Conn, sendMail as smtpSend, SmtpError } from './smtp.ts';
 
@@ -39,7 +43,7 @@ const LOGO_URL = Deno.env.get('LOGO_URL') || undefined;
 
 const CORS = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type, x-axon-device',
   'access-control-allow-methods': 'POST, OPTIONS',
 };
 
@@ -95,16 +99,22 @@ async function requireOwner(req: Request): Promise<string> {
 /** The admin passcode, checked by the same locked-out-after-guessing rule the admin panel uses. */
 async function requireAdmin(req: Request, code: unknown): Promise<void> {
   if (typeof code !== 'string' || !code) throw new Fail(401, 'Enter the admin passcode.');
-  const forwarded = req.headers.get('x-forwarded-for');
+  // the caller's address (for the lock-out) and the admin phone's key go on to the database
+  const headers: Record<string, string> = {};
+  for (const name of ['x-forwarded-for', 'x-axon-device']) {
+    const value = req.headers.get(name);
+    if (value) headers[name] = value;
+  }
   const anon = createClient(SUPABASE_URL, ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: forwarded ? { headers: { 'x-forwarded-for': forwarded } } : undefined,
+    global: { headers },
   });
   const { data, error } = await anon.rpc('axon_admin', { p_code: code, p_action: 'login', p_args: {} });
   if (error) throw new Error(error.message);
   const res = data as { ok?: boolean; error?: string } | null;
   if (res?.ok) return;
   if (res?.error === 'locked') throw new Fail(429, 'Too many wrong tries. Wait a few minutes.');
+  if (res?.error === 'other_phone') throw new Fail(403, 'The admin passcode is locked to another phone.');
   throw new Fail(401, 'That passcode is not right.');
 }
 
@@ -326,6 +336,11 @@ async function moderationMail(body: Record<string, unknown>): Promise<Record<str
     return { ok: true, sent };
   }
 
+  if (event === 'report') {
+    if (typeof body.id !== 'string' || !UUID.test(body.id)) throw new Fail(400, 'That request is not valid.');
+    return { ok: true, sent: await reportAnswer(body.id, force) };
+  }
+
   if (event !== 'imposed' && event !== 'lifted') throw new Fail(400, 'Unknown request.');
   if (typeof body.id !== 'string' || !UUID.test(body.id)) throw new Fail(400, 'That request is not valid.');
   const { data: s } = await service.from('axon_sanctions').select(SANCTION).eq('id', body.id).maybeSingle();
@@ -367,6 +382,71 @@ async function moderationMail(body: Record<string, unknown>): Promise<Record<str
     force,
   );
   return { ok: true, sent };
+}
+
+/** Tells the person who reported a chat what was decided. */
+async function reportAnswer(id: string, force: boolean): Promise<boolean> {
+  const { data } = await service.from('axon_chat_reports').select('id, reporter_id, outcome, reply').eq('id', id).maybeSingle();
+  const r = data as { id: string; reporter_id: string | null; outcome: 'restrict' | 'suspend' | 'ban' | 'drop' | null; reply: string } | null;
+  if (!r?.outcome) return false;
+  const who = await personFor(r.reporter_id);
+  if (!who) return false;
+  const mail = buildReportAnswer({ name: who.name, outcome: r.outcome, reply: r.reply, logoUrl: LOGO_URL });
+  return sendClaimed('axon_chat_reports', r.id, 'emailed_at', () => deliver(who.email, who.name, mail, true), force);
+}
+
+/** Emails the receipt of a paid order, once. The database decides who it goes to. */
+async function receiptMail(orderId: string): Promise<{ sent: boolean; reason?: string }> {
+  const { data, error } = await service.rpc('axon_receipt_mail_claim', { p_order: orderId });
+  if (error) throw new Error(error.message);
+  const claim = data as { state: string; email?: string; name?: string; receipt?: MailReceipt };
+  if (claim.state !== 'send' || !claim.email || !claim.receipt) return { sent: claim.state === 'sent', reason: claim.state };
+  let went = false;
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(`AXONR:${claim.receipt.code}`);
+    qr.make();
+    const n = qr.getModuleCount();
+    const matrix = Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) => qr.isDark(y, x)));
+    await deliver(claim.email, claim.name ?? '', buildReceiptMail(claim.receipt, matrix), false);
+    went = true;
+  } finally {
+    await service.rpc('axon_receipt_mail_done', { p_order: orderId, p_sent: went });
+  }
+  return { sent: true };
+}
+
+/** Receipts that did not go out at the time, and in-shop visitors who never logged out. */
+async function dueExtras(): Promise<{ receipts: number; reports: number; erased: number }> {
+  let receipts = 0;
+  let reports = 0;
+  const { data: due } = await service.rpc('axon_receipt_mail_due', { p_limit: 20 });
+  for (const id of (due ?? []) as string[]) {
+    try {
+      if ((await receiptMail(id)).sent) receipts += 1;
+    } catch (e) {
+      console.error('due receipt', id, String(e));
+    }
+  }
+  const since = new Date(Date.now() - DUE_WINDOW_MS).toISOString();
+  const { data: owed } = await service
+    .from('axon_chat_reports')
+    .select('id')
+    .not('outcome', 'is', null)
+    .is('emailed_at', null)
+    .gt('decided_at', since)
+    .limit(10);
+  for (const r of (owed ?? []) as { id: string }[]) {
+    try {
+      if (await reportAnswer(r.id, false)) reports += 1;
+    } catch (e) {
+      console.error('due report', r.id, String(e));
+    }
+  }
+  // after the receipts, so a visitor's receipt goes out before their details are removed
+  const { data: erased, error } = await service.rpc('axon_visit_sweep');
+  if (error) console.error('visit sweep', error.message);
+  return { receipts, reports, erased: Number(erased ?? 0) };
 }
 
 function sendModeration(
@@ -477,7 +557,23 @@ async function handle(req: Request, body: Record<string, unknown>): Promise<Resp
     return reply(200, { ok: true, photos: await sign(row.photo_paths), docs: await sign(row.doc_paths) });
   }
 
-  if (action === 'due') return reply(200, await dueMail());
+  if (action === 'due') {
+    const extras = await dueExtras();
+    return reply(200, { ...(await dueMail()), ...extras });
+  }
+
+  if (action === 'receipt') {
+    const uid = await requireOwner(req);
+    const id = body.order_id;
+    if (typeof id !== 'string' || !UUID.test(id)) throw new Fail(400, 'That order is not valid.');
+    const { data: order } = await service.from('axon_orders').select('customer_id, store_id').eq('id', id).maybeSingle();
+    if (!order) throw new Fail(404, 'That order was not found.');
+    if (order.customer_id !== uid) {
+      const { data: store } = await service.from('axon_stores').select('owner_id').eq('id', order.store_id).maybeSingle();
+      if (store?.owner_id !== uid) throw new Fail(403, 'That order is not yours.');
+    }
+    return reply(200, { ok: true, ...(await receiptMail(id)) });
+  }
 
   if (action === 'moderation') {
     await requireAdmin(req, body.code);

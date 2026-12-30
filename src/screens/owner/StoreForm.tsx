@@ -12,7 +12,7 @@ import { toast } from '../../lib/toast';
 import type { RootParams } from '../../nav/types';
 import { useSession } from '../../state/session';
 import { colors } from '../../theme';
-import type { Currency, DeliveryMode, StoreKind } from '../../types';
+import type { Currency, DeliveryMode, DeliveryPay, StoreKind } from '../../types';
 import { Button } from '../../ui/Button';
 import { Chip, ChipWrap } from '../../ui/Chips';
 import { MenuRow, Notice } from '../../ui/Fields';
@@ -25,6 +25,12 @@ import { Sheet } from '../../ui/Sheet';
 import { Text } from '../../ui/Text';
 
 type Props = NativeStackScreenProps<RootParams, 'StoreForm' | 'StoreSetup'>;
+
+const PAY_TIMES: { key: DeliveryPay; label: string; hint: string }[] = [
+  { key: 'before', label: 'Before it leaves', hint: 'Customers pay first. AXON will not let an unpaid order be sent out.' },
+  { key: 'on_delivery', label: 'On delivery', hint: 'Customers pay when the goods arrive, in cash or by phone.' },
+  { key: 'either', label: 'Customer chooses', hint: 'They may pay first or on delivery.' },
+];
 
 /** Used twice: as the first-run business setup, and to add or edit a business later. */
 export function StoreFormScreen({ navigation, route }: Props) {
@@ -50,6 +56,9 @@ export function StoreFormScreen({ navigation, route }: Props) {
   const [deliveryFee, setDeliveryFee] = useState(existing && existing.delivery_fee > 0 ? String(existing.delivery_fee) : '');
   const [freeOver, setFreeOver] = useState(existing && existing.delivery_free_over > 0 ? String(existing.delivery_free_over) : '');
   const [deliveryNote, setDeliveryNote] = useState(existing?.delivery_note ?? '');
+  const [deliveryPay, setDeliveryPay] = useState<DeliveryPay>(existing?.delivery_pay ?? 'either');
+  const [returnDays, setReturnDays] = useState(existing && existing.return_days > 0 ? String(existing.return_days) : '');
+  const [returnNote, setReturnNote] = useState(existing?.return_note ?? '');
   const [logoUri, setLogoUri] = useState<string | null>(null);
   const [removeLogo, setRemoveLogo] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -112,7 +121,9 @@ export function StoreFormScreen({ navigation, route }: Props) {
   const phoneDigits = phone.replace(/\D/g, '').length;
   const feeNum = deliveryFee.trim() === '' ? 0 : Number(deliveryFee.replace(/,/g, ''));
   const freeOverNum = freeOver.trim() === '' ? 0 : Number(freeOver.replace(/,/g, ''));
+  const daysNum = returnDays.trim() === '' ? 0 : Number(returnDays);
   const errs = {
+    returnDays: Number.isInteger(daysNum) && daysNum >= 0 && daysNum <= 90 ? null : 'Enter a whole number from 0 to 90.',
     name: name.trim().length < 2 || name.trim().length > 80 ? 'Enter a business name (2 to 80 characters).' : null,
     phone: phone.trim() && phoneDigits < 7 ? 'Enter a valid phone number, or leave it empty.' : null,
     fee:
@@ -156,6 +167,9 @@ export function StoreFormScreen({ navigation, route }: Props) {
       delivery_fee: deliveryMode === 'paid' ? feeNum : 0,
       delivery_free_over: deliveryMode === 'paid' ? freeOverNum : 0,
       delivery_note: deliveryMode === 'none' ? '' : deliveryNote.trim(),
+      delivery_pay: deliveryPay,
+      return_days: daysNum,
+      return_note: daysNum > 0 ? returnNote.trim() : '',
     };
     if (pos && (pinnedNow || !existing)) {
       input.lat = pos.lat;
@@ -407,6 +421,22 @@ export function StoreFormScreen({ navigation, route }: Props) {
         </>
       ) : null}
       {deliveryMode !== 'none' ? (
+        <>
+          <Text v="bodyMed" style={{ marginTop: 6, marginBottom: 8 }}>
+            When is a delivery paid?
+          </Text>
+          <ChipWrap>
+            {PAY_TIMES.map((t) => (
+              <Chip key={t.key} label={t.label} selected={deliveryPay === t.key} onPress={() => setDeliveryPay(t.key)} />
+            ))}
+          </ChipWrap>
+          <Text v="small" style={{ marginBottom: 10 }}>
+            {PAY_TIMES.find((t) => t.key === deliveryPay)?.hint}
+          </Text>
+        </>
+      ) : null}
+
+      {deliveryMode !== 'none' ? (
         <Input
           label="Delivery note (optional)"
           value={deliveryNote}
@@ -414,6 +444,25 @@ export function StoreFormScreen({ navigation, route }: Props) {
           multiline
           maxLength={300}
           placeholder="e.g. We deliver within Nairobi. Same day if you order before 2pm."
+        />
+      ) : null}
+
+      <Text v="h3" style={{ marginTop: 12 }}>
+        Returns
+      </Text>
+      <Text v="small" style={{ marginBottom: 8 }}>
+        How many days after receiving an online order may a customer ask to return it? Leave empty for no returns. Each order keeps the
+        rule that applied on the day it was bought.
+      </Text>
+      <Input label="Return days" value={returnDays} onChangeText={setReturnDays} keyboardType="number-pad" error={touched ? errs.returnDays : null} />
+      {daysNum > 0 ? (
+        <Input
+          label="Return conditions (optional)"
+          value={returnNote}
+          onChangeText={setReturnNote}
+          multiline
+          maxLength={300}
+          placeholder="e.g. Unopened items only. Fresh food cannot be returned."
         />
       ) : null}
 

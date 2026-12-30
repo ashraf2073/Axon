@@ -174,8 +174,9 @@ test('a business with no reviews says so, and older reviews load on request', as
   const dan = addAccount({ role: 'customer', name: 'Dan Otieno', email: 'dan@axon.test' });
   await openAs(dan.id);
   await fireEvent.press(await screen.findByText('Mama Njeri Farm', {}, SLOW));
-  await screen.findByText('No reviews yet', {}, SLOW);
-  await fireEvent.press(await screen.findByLabelText('See reviews', {}, SLOW));
+  await screen.findByLabelText('See reviews', {}, SLOW);
+  expect(screen.getAllByLabelText('No ratings yet').length).toBeGreaterThan(0);
+  await fireEvent.press(screen.getByLabelText('See reviews'));
   await screen.findByText('No reviews yet', {}, SLOW);
   expect(w.store.rating_count).toBe(0);
 });
@@ -267,9 +268,9 @@ test('a person in the shop rates right after ordering, and the logout countdown 
   await fireEvent.press(await byLabel('I am in the shop'));
   await fireEvent.press(await byLabel('I am in Mama Njeri Farm'));
   await screen.findByText('Your details', {}, SLOW);
-  await fireEvent.changeText(screen.getByLabelText('Your name'), 'Peter Otieno');
+  await fireEvent.changeText(screen.getByLabelText('Full name'), 'Peter Otieno');
   await fireEvent.changeText(screen.getByLabelText('Phone number'), '0712345678');
-  await fireEvent.changeText(screen.getByLabelText('Password or PIN'), 'milk-1234');
+  await fireEvent.changeText(screen.getByLabelText('Email address'), 'peter@example.com');
   await fireEvent.press(screen.getByLabelText('Start shopping'));
   await fireEvent.press(await byLabel('Add Fresh milk to cart'));
   await fireEvent.press(await screen.findByText(/View cart \(1\)/, {}, SLOW));
@@ -301,57 +302,7 @@ test('a person in the shop rates right after ordering, and the logout countdown 
   expect(backend.session).toBeNull();
 }, 60000);
 
-// ------------------------------------------------------- hiding a review (admin)
-
-async function unlockAdmin() {
-  await giveConsent();
-  await openApp();
-  await fireEvent.press(await screen.findByText('Admin', {}, SLOW));
-  await type('Admin passcode', 'test-passcode-1234');
-  await fireEvent.press(screen.getByLabelText('Unlock'));
-  await screen.findByText('Customer reviews', {}, SLOW);
-}
-
-test('the admin hides a review, it leaves the score, and shows it again', async () => {
-  const w = seedWorld();
-  await rate(w, w.customer.id, 1, 'Rude and unfair words here');
-  expect(backend.stores[0]).toMatchObject({ rating_avg: 1, rating_count: 1 });
-  await unlockAdmin();
-  await screen.findByText('Rude and unfair words here', {}, SLOW);
-  expect(screen.getByText(/By Brian Buyer, cust@axon.test/)).toBeTruthy();
-
-  await fireEvent.press(screen.getByText('Hide this review'));
-  await screen.findByText('Hide a review of Mama Njeri Farm', {}, SLOW);
-  // the button waits for a reason
-  const sheetButton = () => screen.getAllByText('Hide this review').slice(-1)[0];
-  expect(sheetButton()).toBeDisabled();
-  await type('Reason (kept for the team)', 'Abuse');
-  await type('Reason (kept for the team)', 'Abusive words about the staff');
-  await fireEvent.press(sheetButton());
-
-  await waitFor(() => expect(backend.reviews[0].hidden_at).toBeTruthy(), SLOW);
-  expect(backend.reviews[0].hidden_reason).toBe('Abusive words about the staff');
-  expect(backend.stores[0]).toMatchObject({ rating_avg: 0, rating_count: 0 });
-  await screen.findByText('Hidden because: Abusive words about the staff', {}, SLOW);
-
-  await fireEvent.press(screen.getByText('Show this review again'));
-  await waitFor(() => expect(backend.reviews[0].hidden_at).toBeNull(), SLOW);
-  expect(backend.stores[0]).toMatchObject({ rating_avg: 1, rating_count: 1 });
-  await screen.findByText('Hide this review', {}, SLOW);
-});
-
-test('the admin can search reviews, and sees a message when nothing matches', async () => {
-  const w = seedWorld();
-  await rate(w, w.customer.id, 5, 'Great milk');
-  await unlockAdmin();
-  await screen.findByText('Great milk', {}, SLOW);
-  await type('Find a review', 'zebra');
-  await fireEvent.press(screen.getByText('Find reviews'));
-  await screen.findByText('No reviews match that.', {}, SLOW);
-  await type('Find a review', 'mama');
-  await fireEvent.press(screen.getByText('Find reviews'));
-  await screen.findByText('Great milk', {}, SLOW);
-});
+// ------------------------------------------------- a review the team removed
 
 test('a customer whose review was removed sees that, cannot change it, and it is not on the shop page', async () => {
   const w = seedWorld();

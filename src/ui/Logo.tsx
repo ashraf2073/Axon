@@ -1,17 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Stop } from 'react-native-svg';
-import { colors, fonts, fs, themed } from '../theme';
+import { colors, fonts, fs, themed, useThemeMode } from '../theme';
 import { SLOGAN } from '../lib/content';
 import { MIN_LINE, Text } from './Text';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
+/** The colour of the mark's two legs: white on a dark screen, near black on a light one and on paper. */
+export const LOGO_INK = '#14141f';
+
 /**
- * The AXON mark: two white legs, a pink crossbar split in two, and the
- * glowing gap between them (the synapse).
+ * The AXON mark: two legs, a pink crossbar split in two, and the glowing gap between them (the
+ * synapse). `onPaper` is for receipts, which stay white in both modes.
  */
-export function Logo({ size = 92, pulse = false }: { size?: number; pulse?: boolean }) {
+export function Logo({ size = 92, pulse = false, onPaper = false }: { size?: number; pulse?: boolean; onPaper?: boolean }) {
+  const mode = useThemeMode();
+  const legs = onPaper || mode === 'light' ? LOGO_INK : '#ffffff';
   const t = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -37,8 +42,8 @@ export function Logo({ size = 92, pulse = false }: { size?: number; pulse?: bool
           <Stop offset="100%" stopColor={colors.pink} />
         </LinearGradient>
       </Defs>
-      <Line x1="11" y1="84" x2="40" y2="14" stroke="#ffffff" strokeWidth={7.5} strokeLinecap="round" />
-      <Line x1="81" y1="84" x2="52" y2="14" stroke="#ffffff" strokeWidth={7.5} strokeLinecap="round" />
+      <Line testID="logo-leg" x1="11" y1="84" x2="40" y2="14" stroke={legs} strokeWidth={7.5} strokeLinecap="round" />
+      <Line x1="81" y1="84" x2="52" y2="14" stroke={legs} strokeWidth={7.5} strokeLinecap="round" />
       <Line x1="26" y1="55" x2="38" y2="55" stroke="url(#axonBar)" strokeWidth={7} strokeLinecap="round" />
       <Line x1="54" y1="55" x2="66" y2="55" stroke="url(#axonBar)" strokeWidth={7} strokeLinecap="round" />
       {pulse ? (

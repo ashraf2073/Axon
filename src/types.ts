@@ -51,6 +51,10 @@ export interface Store {
   delivery_fee: number;
   delivery_free_over: number;
   delivery_note: string;
+  delivery_pay: DeliveryPay;
+  /** how many days after receiving an order a customer may return it (0: no returns) */
+  return_days: number;
+  return_note: string;
   /** the stars customers gave: the average (0 when nobody has rated yet) and how many customers rated */
   rating_avg: number;
   rating_count: number;
@@ -98,33 +102,6 @@ export interface VerificationState {
     submitted_email_sent: boolean;
     files_removed: boolean;
   } | null;
-}
-
-/** One request as the admin sees it. */
-export interface AdminVerification {
-  id: string;
-  status: VerificationStatus;
-  doc_type: VerificationDocType;
-  note: string;
-  photo_paths: string[];
-  doc_paths: string[];
-  submitted_at: string;
-  decided_at: string | null;
-  decision_note: string;
-  emailed_submitted_at: string | null;
-  emailed_decided_at: string | null;
-  expires_at: string;
-  store_id: string;
-  store_name: string;
-  store_kind: StoreKind;
-  store_code: string;
-  store_location: string;
-  store_phone: string;
-  lat: number | null;
-  lng: number | null;
-  owner_name: string;
-  owner_email: string;
-  owner_phone: string;
 }
 
 export interface Product {
@@ -193,6 +170,9 @@ export interface OrderItem {
   qty: number;
 }
 
+/** when a shop wants deliveries paid */
+export type DeliveryPay = 'before' | 'on_delivery' | 'either';
+
 export interface Order {
   id: string;
   code: string;
@@ -217,8 +197,45 @@ export interface Order {
   in_shop: boolean;
   created_at: string;
   updated_at: string;
+  /** how far the shop has got with it */
+  stage: OrderStage;
+  /** the transaction code the customer typed from their payment message */
+  pay_ref: string;
+  /** the amount and name the customer says they paid with */
+  pay_amount: number | null;
+  pay_name: string;
+  /** why the shop could not confirm the last payment sent */
+  pay_note: string;
+  /** true when the shop asks for payment before this delivery leaves */
+  pay_first: boolean;
+  /** the shop's return days on the day of the purchase */
+  return_days: number;
   items?: OrderItem[];
-  store?: Pick<Store, 'name' | 'phone' | 'payment_info' | 'currency' | 'logo_url' | 'verified'> | null;
+  store?: (Pick<Store, 'name' | 'phone' | 'payment_info' | 'currency' | 'logo_url' | 'verified'> & { return_note?: string }) | null;
+  events?: OrderEvent[];
+  returns?: OrderReturn[];
+  /** only the buyer receives this */
+  delivery?: { code: string } | { code: string }[] | null;
+}
+
+export type OrderStage = 'placed' | 'preparing' | 'ready' | 'out' | 'done';
+
+export interface OrderEvent {
+  id: number;
+  step: string;
+  note: string;
+  at: string;
+}
+
+export interface OrderReturn {
+  id: string;
+  order_id: string;
+  items: { item_id: string; name: string; qty: number; price: number }[];
+  amount: number;
+  reason: string;
+  status: 'requested' | 'approved' | 'rejected' | 'refunded';
+  answer: string;
+  created_at: string;
 }
 
 export interface Feedback {
@@ -311,41 +328,11 @@ export interface ChatDetail {
   conversation: ChatInfo;
   messages: ChatMessage[];
   has_more: boolean;
+  /** the team's answer to this person's own latest report on this chat */
+  report?: { outcome: 'restrict' | 'suspend' | 'ban' | 'drop'; reply: string; decided_at: string } | null;
 }
 
 export type ChatReportStatus = 'open' | 'authorized' | 'dismissed' | 'closed';
-
-export interface AdminChatReport {
-  id: string;
-  status: ChatReportStatus;
-  reason: string;
-  reporter_role: 'customer' | 'owner';
-  created_at: string;
-  decided_at: string | null;
-  decision_note: string;
-  conversation_id: string;
-  store_name: string;
-  store_code: string;
-  customer_name: string;
-  customer_code: string | null;
-  message_count: number;
-}
-
-export interface AdminChatRead {
-  report: { id: string; reason: string; reporter_role: string; message_id: string | null; created_at: string };
-  store_name: string;
-  customer_name: string;
-  customer_code: string | null;
-  messages: {
-    id: string;
-    sender_role: ChatSender;
-    kind: ChatKind;
-    body: string;
-    order_code: string | null;
-    created_at: string;
-    deleted_at: string | null;
-  }[];
-}
 
 export interface ChatAuditRow {
   action: 'report_filed' | 'authorized' | 'dismissed' | 'read' | 'closed';
@@ -387,59 +374,6 @@ export interface MyStanding {
   sanctions: MySanction[];
 }
 
-export interface AdminAccount {
-  id: string;
-  role: Role;
-  full_name: string;
-  email: string;
-  phone: string;
-  customer_code: string | null;
-  walkin: boolean;
-  created_at: string;
-  standing: Standing;
-  stores: string[];
-  actions: number;
-}
-
-export interface AdminSanction {
-  id: string;
-  kind: SanctionKind;
-  reason: string;
-  created_at: string;
-  ends_at: string | null;
-  lifted_at: string | null;
-  lifted_note: string;
-  evade_until: string | null;
-  evasion: boolean;
-  live: boolean;
-  user_id: string | null;
-  full_name: string;
-  role: Role | null;
-  email: string;
-  phone: string;
-  account_deleted: boolean;
-  open_appeals: number;
-}
-
-export interface AdminAppeal {
-  id: string;
-  status: 'open' | 'granted' | 'denied';
-  message: string;
-  created_at: string;
-  decided_at: string | null;
-  decision_note: string;
-  sanction_id: string;
-  kind: SanctionKind;
-  reason: string;
-  sanction_at: string;
-  ends_at: string | null;
-  evasion: boolean;
-  full_name: string;
-  role: Role | null;
-  email: string;
-  phone: string;
-}
-
 export interface ReviewableOrder {
   order_id: string;
   order_code: string;
@@ -457,40 +391,6 @@ export interface MyReview {
   created_at: string;
   /** the AXON team removed it: it no longer counts and cannot be changed */
   hidden?: boolean;
-}
-
-/** A person who joined at the shop counter and ordered from this business lately. */
-export interface WalkInCustomer {
-  id: string;
-  name: string;
-  phone: string;
-  customer_code: string | null;
-  last_order_at: string;
-  /** a temporary password was given and has not been used yet */
-  waiting: boolean;
-  last_reset_at: string | null;
-}
-
-/** The temporary password a shop reads to a customer. */
-export interface WalkInReset {
-  pin: string;
-  name: string;
-  customer_code: string | null;
-  expires_at: string;
-}
-
-/** One review as the admin sees it, with who wrote it. */
-export interface AdminReview {
-  id: string;
-  rating: number;
-  comment: string;
-  created_at: string;
-  store_id: string;
-  store_name: string;
-  reviewer: string;
-  reviewer_email: string;
-  hidden: boolean;
-  hidden_reason: string;
 }
 
 export interface StoreReview {
@@ -530,6 +430,9 @@ export interface Receipt {
   delivery_fee: number;
   status: 'paid' | 'pending' | 'cancelled';
   paid_at: string | null;
+  /** present once the shop has confirmed the money */
+  pay_ref?: string;
+  pay_name?: string;
   items: { name: string; unit: string; qty: number; price: number }[];
 }
 

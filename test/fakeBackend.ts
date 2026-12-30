@@ -126,10 +126,10 @@ export const backend = {
   session: null as FakeSession | null,
   listeners: new Set<(event: string, s: FakeSession | null) => void>(),
   accounts: [] as Account[],
-  /** people who joined in a shop: phone number (digits) to their account and password */
-  walkins: {} as Record<string, { id: string; password: string; failed: number; lockedUntil: number; mustChange?: boolean; resetAt?: number }>,
-  /** every temporary password a shop gave */
-  walkinResets: [] as { user_id: string; store_id: string; owner_id: string; at: number }[],
+  /** people shopping inside a shop right now: account id to the email their receipt goes to */
+  visits: {} as Record<string, string>,
+  /** orders whose receipt email was asked for */
+  receiptsSent: [] as string[],
   /** the in-shop sign-in helper is down */
   walkinDown: false,
   profiles: [] as Profile[],
@@ -230,8 +230,8 @@ export function resetBackend() {
   backend.skippedReviews = [];
   backend.adminCode = 'test-passcode-1234';
   backend.seq = 0;
-  backend.walkins = {};
-  backend.walkinResets = [];
+  backend.visits = {};
+  backend.receiptsSent = [];
   backend.walkinDown = false;
   backend.resetCodes = {};
   backend.requireConfirm = false;
@@ -295,6 +295,9 @@ export function addStore(ownerId: string, over: Partial<Store> = {}): Store {
     delivery_fee: 0,
     delivery_free_over: 0,
     delivery_note: '',
+    delivery_pay: 'either',
+    return_days: 0,
+    return_note: '',
     rating_avg: 0,
     rating_count: 0,
     created_at: NOW(),

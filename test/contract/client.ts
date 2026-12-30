@@ -7,7 +7,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 
 /** Who the next requests are sent as, and from which address. */
-export const as = { user: null as string | null, ip: '10.0.0.1' };
+export const as = { user: null as string | null, ip: '10.0.0.1', phone: null as string | null };
 
 let baseUrl = '';
 let child: ChildProcess | null = null;
@@ -61,6 +61,7 @@ function fetchLike(input: unknown, init?: { method?: string; headers?: unknown; 
     Object.entries(raw).forEach(([k, v]) => (headers[k.toLowerCase()] = String(v)));
   }
   if (as.user) headers['x-test-user'] = as.user;
+  if (as.phone) headers['x-axon-device'] = as.phone;
   headers['x-forwarded-for'] = as.ip;
   return request(String(input), init?.method ?? 'GET', headers, init?.body ? String(init.body) : undefined);
 }

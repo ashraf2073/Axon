@@ -10,6 +10,7 @@ import * as customer from '../../src/api/customer';
 import * as owner from '../../src/api/owner';
 import type { Store } from '../../src/types';
 import { ADMIN_CODE, as, signup, sql, startServer, stopServer } from './client';
+import * as adminApi from './adminApi';
 
 const CODE = ADMIN_CODE;
 const NAIROBI = { lat: -1.2864, lng: 36.8172 };
@@ -174,8 +175,8 @@ describe('the verified tick', () => {
   });
 
   test('the admin sees waiting requests with who sent them, and needs the passcode', async () => {
-    await expect(account.adminCall('wrong-code', 'list_verifications')).rejects.toThrow('Wrong passcode.');
-    const list = await account.adminCall<
+    await expect(adminApi.adminCall('wrong-code', 'list_verifications')).rejects.toThrow('Wrong passcode.');
+    const list = await adminApi.adminCall<
       { id: string; status: string; store_name: string; owner_email: string; photo_paths: string[]; doc_paths: string[]; lat: number }[]
     >(CODE, 'list_verifications');
     expect(list).toHaveLength(1);
@@ -186,16 +187,16 @@ describe('the verified tick', () => {
   });
 
   test('approving puts the tick on the business on its own, and a decision cannot be made twice', async () => {
-    const [{ id }] = await account.adminCall<{ id: string }[]>(CODE, 'list_verifications');
-    await expect(account.adminCall('nope', 'decide_verification', { id, decision: 'approve' })).rejects.toThrow('Wrong passcode.');
-    await expect(account.adminCall(CODE, 'decide_verification', { id, decision: 'maybe' })).rejects.toThrow(/not valid/);
-    await expect(account.adminCall(CODE, 'decide_verification', { id: 'not-an-id', decision: 'approve' })).rejects.toThrow(/not valid/);
+    const [{ id }] = await adminApi.adminCall<{ id: string }[]>(CODE, 'list_verifications');
+    await expect(adminApi.adminCall('nope', 'decide_verification', { id, decision: 'approve' })).rejects.toThrow('Wrong passcode.');
+    await expect(adminApi.adminCall(CODE, 'decide_verification', { id, decision: 'maybe' })).rejects.toThrow(/not valid/);
+    await expect(adminApi.adminCall(CODE, 'decide_verification', { id: 'not-an-id', decision: 'approve' })).rejects.toThrow(/not valid/);
     await expect(
-      account.adminCall(CODE, 'decide_verification', { id: '00000000-0000-4000-8000-000000000000', decision: 'approve' }),
+      adminApi.adminCall(CODE, 'decide_verification', { id: '00000000-0000-4000-8000-000000000000', decision: 'approve' }),
     ).rejects.toThrow(/no longer exists/);
 
-    await account.adminCall(CODE, 'decide_verification', { id, decision: 'approve', note: 'Looks genuine' });
-    await expect(account.adminCall(CODE, 'decide_verification', { id, decision: 'reject' })).rejects.toThrow(/already decided/);
+    await adminApi.adminCall(CODE, 'decide_verification', { id, decision: 'approve', note: 'Looks genuine' });
+    await expect(adminApi.adminCall(CODE, 'decide_verification', { id, decision: 'reject' })).rejects.toThrow(/already decided/);
 
     act(o1);
     expect(await owner.getVerification(maji.id)).toMatchObject({ verified: true, can_apply: false, request: { status: 'approved' } });
@@ -210,8 +211,8 @@ describe('the verified tick', () => {
   test('a declined business must wait 30 days from its last request, then may ask again', async () => {
     act(o1);
     const first = await send(westlands, 'w1');
-    const [{ id }] = (await account.adminCall<{ id: string; store_id: string }[]>(CODE, 'list_verifications')).filter((r) => r.store_id === westlands.id);
-    await account.adminCall(CODE, 'decide_verification', { id, decision: 'reject', note: 'Photos too dark' });
+    const [{ id }] = (await adminApi.adminCall<{ id: string; store_id: string }[]>(CODE, 'list_verifications')).filter((r) => r.store_id === westlands.id);
+    await adminApi.adminCall(CODE, 'decide_verification', { id, decision: 'reject', note: 'Photos too dark' });
 
     expect(await owner.getVerification(westlands.id)).toMatchObject({
       verified: false, can_apply: false, request: { status: 'rejected', decision_note: 'Photos too dark' },
@@ -240,9 +241,9 @@ describe('the verified tick', () => {
     expect(state.request?.status).toBe('expired');
     expect(state.can_apply).toBe(true);
 
-    const waiting = await account.adminCall<{ id: string; store_id: string; status: string }[]>(CODE, 'list_verifications');
+    const waiting = await adminApi.adminCall<{ id: string; store_id: string; status: string }[]>(CODE, 'list_verifications');
     expect(waiting.filter((r) => r.store_id === karibu.id).every((r) => r.status === 'expired')).toBe(true);
-    await expect(account.adminCall(CODE, 'decide_verification', { id: sent.id, decision: 'approve' })).rejects.toThrow(/older than 30 days/);
+    await expect(adminApi.adminCall(CODE, 'decide_verification', { id: sent.id, decision: 'approve' })).rejects.toThrow(/older than 30 days/);
     const [row] = await sql<{ verified: boolean }>('select verified from axon_stores where id = $1', [karibu.id]);
     expect(row.verified).toBe(false);
     expect((await send(karibu, 'k2')).id).not.toBe(sent.id);
@@ -250,8 +251,8 @@ describe('the verified tick', () => {
 
   test('the passcode lockout covers the badge door too', async () => {
     as.ip = '10.9.9.9';
-    for (let i = 0; i < 5; i++) await expect(account.adminCall('guess', 'list_verifications')).rejects.toThrow('Wrong passcode.');
-    await expect(account.adminCall(CODE, 'list_verifications')).rejects.toThrow(/Too many wrong attempts/);
+    for (let i = 0; i < 5; i++) await expect(adminApi.adminCall('guess', 'list_verifications')).rejects.toThrow('Wrong passcode.');
+    await expect(adminApi.adminCall(CODE, 'list_verifications')).rejects.toThrow(/Too many wrong attempts/);
     as.ip = '10.0.0.1';
   });
 });

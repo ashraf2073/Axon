@@ -21,17 +21,24 @@ export function StarRow({ value, size = 14 }: { value: number; size?: number }) 
   );
 }
 
-/** "4.6 (12)" with one star, for lists and headers. Draws nothing until somebody has rated. */
-export function RatingLine({ avg, count, size = 13, empty }: { avg?: number | null; count?: number | null; size?: number; empty?: string }) {
-  if (!count) return empty ? <Text v="tiny">{empty}</Text> : null;
-  const a = Number(avg ?? 0);
+/** Five stars, the average and how many rated. It sits right under a business name. */
+export function RatingLine({ avg, count, size = 13, empty = 'No ratings yet' }: { avg?: number | null; count?: number | null; size?: number; empty?: string }) {
+  const n = Number(count ?? 0);
+  const a = n ? Number(avg ?? 0) : 0;
+  const label = n ? `Rated ${a.toFixed(1)} out of 5 by ${n} ${n === 1 ? 'customer' : 'customers'}` : empty;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }} accessibilityLabel={`Rated ${a.toFixed(1)} out of 5 by ${count} ${count === 1 ? 'customer' : 'customers'}`}>
-      <MaterialCommunityIcons name="star" size={size + 1} color={colors.amber} />
-      <Text v="tiny" color={colors.text}>
-        {a.toFixed(1)}
-      </Text>
-      <Text v="tiny">({count})</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap' }} accessible accessibilityLabel={label}>
+      <StarRow value={a} size={size + 2} />
+      {n ? (
+        <>
+          <Text v="tiny" color={colors.text}>
+            {a.toFixed(1)}
+          </Text>
+          <Text v="tiny">({n} {n === 1 ? 'rating' : 'ratings'})</Text>
+        </>
+      ) : (
+        <Text v="tiny">{empty}</Text>
+      )}
     </View>
   );
 }

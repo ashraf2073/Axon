@@ -40,34 +40,20 @@ test('every contact channel opens its app when tapped', async () => {
   }
 });
 
-test('the admin inbox needs the passcode, and the team can triage messages', async () => {
-  seedWorld();
-  backend.feedback.push({
-    id: 'fb-seed',
-    user_id: 'customer-2',
-    type: 'bug',
-    priority: 'high',
-    message: 'The cart total looks wrong on my phone',
-    status: 'new',
-    role: 'customer',
-    store_name: '',
-    created_at: new Date().toISOString(),
-  });
+test('nothing in the app leads to an admin area, signed out or signed in', async () => {
+  const w = seedWorld();
   await giveConsent();
   await openApp();
-  await fireEvent.press(await screen.findByText('Admin', {}, SLOW));
+  await screen.findByText('How will you use AXON?', {}, SLOW);
+  expect(screen.queryByText(/admin/i)).toBeNull();
+  await screen.unmount();
 
-  await type('Passcode', 'wrong-code');
-  await fireEvent.press(screen.getByLabelText('Unlock'));
-  await screen.findByText('Wrong passcode.', {}, SLOW);
-
-  await type('Passcode', 'test-passcode-1234');
-  await fireEvent.press(screen.getByLabelText('Unlock'));
-  await screen.findByText('The cart total looks wrong on my phone', {}, SLOW);
-  expect(screen.getByText('Owners')).toBeTruthy();
-
-  await fireEvent.press(screen.getByText('Reviewing'));
-  await waitFor(() => expect(backend.feedback[0].status).toBe('reviewing'), SLOW);
+  loginAs(w.customer.id);
+  await openApp();
+  await fireEvent.press(await screen.findByText('Me', {}, SLOW));
+  await fireEvent.press(await screen.findByText('Settings', {}, SLOW));
+  await screen.findByText('Delete my account', {}, SLOW);
+  expect(screen.queryByText('Admin')).toBeNull();
 });
 
 test('a customer can send a suggestion and sees it in their history', async () => {

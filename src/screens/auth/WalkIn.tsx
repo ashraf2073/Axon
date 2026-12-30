@@ -1,10 +1,11 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { friendly } from '../../lib/errors';
 import { toast } from '../../lib/toast';
 import type { RootParams } from '../../nav/types';
-import { lastWalkin, useSession } from '../../state/session';
+import { useSession } from '../../state/session';
 import { colors } from '../../theme';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Fields';
@@ -15,43 +16,28 @@ import { Text } from '../../ui/Text';
 type Props = NativeStackScreenProps<RootParams, 'WalkIn'>;
 
 /**
- * Name, phone number and a password: all a customer gives in the shop. The phone number is who they
- * are. The first time it makes an account, every time after that it brings the same account back,
- * so nobody can end up with two, and two people can never share one.
+ * Full name, phone and email: all a customer gives in the shop. There is no account to remember and
+ * no password. The receipt is emailed; the login and email are erased when they log out.
  */
 export function WalkInScreen({ navigation, route }: Props) {
   const { storeId, storeName } = route.params;
   const enterShop = useSession((s) => s.enterShop);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('');
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [remembered, setRemembered] = useState(false);
-  // the shop gave a temporary password: the customer now chooses their own
-  const [needNew, setNeedNew] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
 
-  // someone who has been here before on this phone starts with their details filled in
+  // earlier versions remembered the last shopper on the phone: forget that
   useEffect(() => {
-    let on = true;
-    void lastWalkin().then((v) => {
-      if (!on || !v) return;
-      setName((n) => n || v.name);
-      setPhone((p) => p || v.phone);
-      setRemembered(true);
-    });
-    return () => {
-      on = false;
-    };
+    void AsyncStorage.removeItem('axon.walkin.last.v1').catch(() => undefined);
   }, []);
 
   const errs = {
-    name: name.trim().length < 2 ? 'Enter your name.' : null,
-    phone: phone.replace(/\D/g, '').length < 9 ? 'Enter your phone number, for example 0712 345 678.' : null,
-    password: password.length < 6 ? 'Use at least 6 characters.' : null,
-    newPassword: !needNew ? null : newPassword.length < 6 ? 'Use at least 6 characters.' : newPassword === password ? 'Choose a different password than the temporary one.' : null,
+    name: name.trim().split(/\s+/).filter(Boolean).length < 2 ? 'Enter your first and last name.' : null,
+    phone: phone.replace(/\D/g, '').length < 9 ? 'Enter your phone number.' : null,
+    email: !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email.trim()) ? 'Enter your email address. Your receipt is sent there.' : null,
   };
 
   const submit = async () => {
@@ -60,17 +46,9 @@ export function WalkInScreen({ navigation, route }: Props) {
     if (Object.values(errs).some(Boolean)) return;
     setBusy(true);
     try {
-      const out = await enterShop({ storeId, name: name.trim(), phone: phone.trim(), password, newPassword: needNew ? newPassword : undefined });
-      if (out.mustChange) {
-        setNeedNew(true);
-        return;
-      }
+      await enterShop({ storeId, name: name.trim(), phone: phone.trim(), email: email.trim().toLowerCase() });
       // the app opens the shop by itself
-      toast.success(
-        out.isNew
-          ? `Welcome, ${out.name}.${out.code ? ` Your customer ID is ${out.code}.` : ''}`
-          : `Welcome back, ${out.name}.${out.code ? ` Customer ID ${out.code}.` : ''}`,
-      );
+      toast.success(`Welcome, ${name.trim()}.`);
     } catch (e) {
       setError(friendly(e));
     } finally {
@@ -82,12 +60,10 @@ export function WalkInScreen({ navigation, route }: Props) {
     <Screen>
       <Header title={storeName} subtitle="You are shopping here" onBack={() => navigation.goBack()} />
       <Text v="h1" style={{ marginTop: 4 }}>
-        {remembered ? 'Welcome back' : 'Your details'}
+        Your details
       </Text>
       <Text v="body" style={{ marginTop: 4, marginBottom: 16 }}>
-        {remembered
-          ? 'Enter your password to carry on. Your orders are waiting.'
-          : 'Your phone number is your account. Come back any time with the same number and password.'}
+        No account and no password. Your receipt is emailed to you. The shop keeps your name and number on its copy; your email is erased when you log out.
       </Text>
 
       {error ? (
@@ -98,59 +74,27 @@ export function WalkInScreen({ navigation, route }: Props) {
         </Notice>
       ) : null}
 
-      <Input label="Your name" icon="user" value={name} onChangeText={setName} autoCapitalize="words" error={touched ? errs.name : null} />
-      {needNew ? (
-        <Notice tone="warn">
-          <Text v="body" color={colors.text}>
-            The shop gave you a temporary password. Choose your own password to carry on. Do not share it, not even with the shop.
-          </Text>
-        </Notice>
-      ) : null}
-
+      <Input label="Full name" icon="user" value={name} onChangeText={setName} autoCapitalize="words" error={touched ? errs.name : null} />
+      <Input label="Phone number" icon="phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" error={touched ? errs.phone : null} />
       <Input
-        label="Phone number"
-        icon="phone"
-        value={phone}
-        onChangeText={setPhone}
-        keyboardType="phone-pad"
-        autoComplete="tel"
-        error={touched ? errs.phone : null}
-      />
-      <Input
-        label={needNew ? 'Temporary password' : 'Password or PIN'}
-        icon="lock"
-        value={password}
-        onChangeText={setPassword}
-        editable={!needNew}
-        secure
+        label="Email address"
+        icon="mail"
+        value={email}
+        onChangeText={setEmail}
+        keyboardType="email-address"
         autoCapitalize="none"
-        placeholder="At least 6 characters"
-        error={touched ? errs.password : null}
-        hint={needNew ? undefined : 'Choose something you will remember. Do not share it.'}
+        autoCorrect={false}
+        error={touched ? errs.email : null}
+        hint="Check the spelling. Your receipt goes here."
         onSubmitEditing={() => void submit()}
         returnKeyType="go"
       />
-      {needNew ? (
-        <Input
-          label="New password"
-          icon="lock"
-          value={newPassword}
-          onChangeText={setNewPassword}
-          secure
-          autoCapitalize="none"
-          placeholder="At least 6 characters"
-          error={touched ? errs.newPassword : null}
-          hint="Choose something you will remember."
-          onSubmitEditing={() => void submit()}
-          returnKeyType="go"
-        />
-      ) : null}
 
-      <Button title={needNew ? 'Save my password and start' : 'Start shopping'} icon="arrow-right" onPress={() => void submit()} loading={busy} style={{ marginTop: 6 }} />
+      <Button title="Start shopping" icon="arrow-right" onPress={() => void submit()} loading={busy} style={{ marginTop: 6 }} />
 
       <View style={{ height: 14 }} />
       <Text v="small" center color={colors.muted}>
-        After you order and pay, AXON logs you out on this phone so nobody else can use your account.
+        You need your receipt to check out. If it is not in your inbox, look in Spam or Junk.
       </Text>
     </Screen>
   );

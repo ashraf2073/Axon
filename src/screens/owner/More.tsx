@@ -43,10 +43,10 @@ export function MoreScreen({ navigation }: Props) {
         color={colors.amber}
       />
       <MenuRow
-        icon="users"
-        label="In-shop customers"
-        sub="Help a customer who forgot their password"
-        onPress={() => activeStore && navigation.navigate('WalkInCustomers', { storeId: activeStore.id, storeName: activeStore.name })}
+        icon="file-text"
+        label="Receipts"
+        sub="Every order has its receipt, including in-shop sales"
+        onPress={() => navigation.popTo('OwnerTabs', { screen: 'Sales', params: { segment: 'orders' } })}
         color={colors.blueLight}
       />
       <MenuRow
